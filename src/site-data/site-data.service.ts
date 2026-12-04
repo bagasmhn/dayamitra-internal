@@ -1,0 +1,572 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  MktStatus,
+  PidYear,
+  Portofolio,
+  ProgressProject,
+  Region,
+  SowStatus,
+  StatusIoms,
+  StatusPid,
+  StatusPo,
+  Prisma,
+} from '@prisma/client';
+import * as XLSX from 'xlsx';
+import { PrismaService } from '../prisma/prisma.service';
+import { getSheetConfig, selectValidSheet } from '../common/sheet-validator.util';
+
+type ImportRow = Record<string, unknown>;
+type SiteDataCreate = Prisma.SiteDataCreateManyInput;
+
+const MODEL_FIELDS = new Set([
+  'mkt',
+  'sow',
+  'mktStatus',
+  'statusPid',
+  'pid',
+  'pidYear',
+  'portofolio',
+  'region',
+  'siteId',
+  'siteName',
+  'progressProject',
+  'statusIoms',
+  'remarks',
+  'statusPo',
+  'nomorPo',
+  'long',
+  'lat',
+  'capexBatch',
+  'sowEquipment',
+  'updateInfraType',
+  'towerProvider',
+]);
+
+const HEADER_TO_FIELD: Record<string, keyof SiteDataCreate> = {
+  mkt: 'mkt',
+  sow: 'sow',
+  'mkt status': 'mktStatus',
+  mkt_status: 'mktStatus',
+  status_pid: 'statusPid',
+  'status pid': 'statusPid',
+  pid: 'pid',
+  'pid year': 'pidYear',
+  pid_year: 'pidYear',
+  portofolio: 'portofolio',
+  portofolio_: 'portofolio',
+  region: 'region',
+  site_id: 'siteId',
+  'site id': 'siteId',
+  site_name: 'siteName',
+  'site name': 'siteName',
+  'progress project': 'progressProject',
+  progress_project: 'progressProject',
+  'status ioms': 'statusIoms',
+  status_ioms: 'statusIoms',
+  remarks: 'remarks',
+  'status po': 'statusPo',
+  status_po: 'statusPo',
+  'nomor po': 'nomorPo',
+  nomor_po: 'nomorPo',
+  'no po': 'nomorPo',
+  no_po: 'nomorPo',
+  'po number': 'nomorPo',
+  po_number: 'nomorPo',
+  po: 'nomorPo',
+  long: 'long',
+  lat: 'lat',
+  'capex batch': 'capexBatch',
+  capex_batch: 'capexBatch',
+  'sow equipment': 'sowEquipment',
+  sow_equipment: 'sowEquipment',
+  'update infra type': 'updateInfraType',
+  update_infra_type: 'updateInfraType',
+  'tower provider': 'towerProvider',
+  tower_provider: 'towerProvider',
+};
+
+const MKT_STATUS_MAP: Record<string, MktStatus> = {
+  'continue mkt': MktStatus.CONTINUE_MKT,
+  'drop mkt': MktStatus.DROP_MKT,
+  'continue non mkt': MktStatus.CONTINUE_NON_MKT,
+  'continue - non mkt': MktStatus.CONTINUE_NON_MKT,
+  'continue-non mkt': MktStatus.CONTINUE_NON_MKT,
+  'continue-non-mkt': MktStatus.CONTINUE_NON_MKT,
+};
+
+const SOW_STATUS_MAP: Record<string, SowStatus> = {
+  'batch#1 2026': SowStatus.BATCH_1_2026,
+  'batch 1 2026': SowStatus.BATCH_1_2026,
+  'batch#2 2026': SowStatus.BATCH_2_2026,
+  'batch 2 2026': SowStatus.BATCH_2_2026,
+  'batch#3 2026': SowStatus.BATCH_3_2026,
+  'batch 3 2026': SowStatus.BATCH_3_2026,
+  'recovery': SowStatus.RECOVERY,
+  'refinement': SowStatus.REFINEMENT,
+  'rescoping': SowStatus.RESCOPING,
+};
+
+const STATUS_PID_MAP: Record<string, StatusPid> = {
+  'no need': StatusPid.NO_NEED,
+  'pid released': StatusPid.PID_RELEASED,
+  'ny wo': StatusPid.NY_WO,
+};
+
+const PID_YEAR_MAP: Record<string, PidYear> = {
+  '23': PidYear.YEAR_2023,
+  '2023': PidYear.YEAR_2023,
+  '25': PidYear.YEAR_2025,
+  '2025': PidYear.YEAR_2025,
+  '26': PidYear.YEAR_2026,
+  '2026': PidYear.YEAR_2026,
+  'no': PidYear.NO,
+  'ny': PidYear.NY,
+};
+
+const PORTOFOLIO_MAP: Record<string, Portofolio> = {
+  'b2s': Portofolio.B2S,
+  'colo': Portofolio.COLO,
+};
+
+const REGION_MAP: Record<string, Region> = {
+  'r05jawa tengah': Region.R05_JAWA_TENGAH,
+  'r05 jawa tengah': Region.R05_JAWA_TENGAH,
+  'r06jawa timur': Region.R06_JAWA_TIMUR,
+  'r06 jawa timur': Region.R06_JAWA_TIMUR,
+  'r07balinusra': Region.R07_BALINUSRA,
+  'r07 bali nusra': Region.R07_BALINUSRA,
+};
+
+const PROGRESS_PROJECT_MAP: Record<string, ProgressProject> = {
+  '03. sis/ses': ProgressProject.PRG_03_SIS_SES,
+  '03 sis/ses': ProgressProject.PRG_03_SIS_SES,
+  '04. sitac': ProgressProject.PRG_04_SITAC,
+  '04 sitac': ProgressProject.PRG_04_SITAC,
+  '05. rfc': ProgressProject.PRG_05_RFC,
+  '05 rfc': ProgressProject.PRG_05_RFC,
+  '06. cme': ProgressProject.PRG_06_CME,
+  '06 cme': ProgressProject.PRG_06_CME,
+  '07. srfi': ProgressProject.PRG_07_SRFI,
+  '07 srfi': ProgressProject.PRG_07_SRFI,
+  '08. rfi': ProgressProject.PRG_08_RFI,
+  '08 rfi': ProgressProject.PRG_08_RFI,
+  '11 -drop': ProgressProject.PRG_11_DROP,
+  '11-drop': ProgressProject.PRG_11_DROP,
+  '1-bast/bauf': ProgressProject.PRG_1_BAST_BAUF,
+  '1-bast/baust': ProgressProject.PRG_1_BAST_BAUST,
+  '2-rfi': ProgressProject.PRG_2_RFI,
+  '4-cme': ProgressProject.PRG_4_CME,
+  '6-sitac': ProgressProject.PRG_6_SITAC,
+  'cme': ProgressProject.CME,
+  'drop': ProgressProject.DROP,
+  'rfi': ProgressProject.RFI,
+  'sitac': ProgressProject.SITAC,
+  '#n/a': ProgressProject.NA,
+};
+
+const STATUS_IOMS_MAP: Record<string, StatusIoms> = {
+  '1. drm manual': StatusIoms.IOMS_1_DRM,
+  '1 drm manual': StatusIoms.IOMS_1_DRM,
+  '10. drop': StatusIoms.IOMS_10_DROP,
+  '10 drop': StatusIoms.IOMS_10_DROP,
+  '11. no need': StatusIoms.IOMS_11_NONEED,
+  '11 no need': StatusIoms.IOMS_11_NONEED,
+  '2. e-drm': StatusIoms.IOMS_2_EDRM,
+  '2 e-drm': StatusIoms.IOMS_2_EDRM,
+  '3. e-rfc': StatusIoms.IOMS_3_ERFC,
+  '3 e-rfc': StatusIoms.IOMS_3_ERFC,
+  '4. e-rfi': StatusIoms.IOMS_4_ERFI,
+  '4 e-rfi': StatusIoms.IOMS_4_ERFI,
+  '5. e-boq & e-bapwpp': StatusIoms.IOMS_5_EBOQ,
+  '5 e-boq & e-bapwpp': StatusIoms.IOMS_5_EBOQ,
+  '5 e-boq e-bapwpp': StatusIoms.IOMS_5_EBOQ,
+  '7. baut': StatusIoms.IOMS_7_BAUT,
+  '7 baut': StatusIoms.IOMS_7_BAUT,
+  '8. bast': StatusIoms.IOMS_8_BAST,
+  '8 bast': StatusIoms.IOMS_8_BAST,
+  '9. invoice': StatusIoms.IOMS_9_INVOICE,
+  '9 invoice': StatusIoms.IOMS_9_INVOICE,
+};
+
+const STATUS_PO_MAP: Record<string, StatusPo> = {
+  'ny po': StatusPo.NY_PO,
+  'po released': StatusPo.PO_RELEASED,
+  'no need': StatusPo.NO_NEED,
+};
+
+const UPDATE_INFRA_TYPE_MAP: Record<string, any> = {
+  'b2s': 'B2S',
+  'one leg': 'ONE_LEG',
+  'easy pole': 'EASY_POLE',
+  'collo tp': 'COLLO_TP',
+};
+
+const CAPEX_BATCH_MAP: Record<string, any> = {
+  'acceleration support rescoping hbts': 'ACCELERATION_SUPPORT_RESCOPING',
+  'opex ran new infra batch1 2025': 'OPEX_NEW_INFRA_B1_2025',
+  'opex ran new infra batch1 2026': 'OPEX_NEW_INFRA_B1_2026',
+  'opex ran new infra batch2 2026': 'OPEX_NEW_INFRA_B2_2026',
+  'opex ran new infra batch3 2026': 'OPEX_NEW_INFRA_B3_2026',
+  'opex ran renewal 2026-2027': 'OPEX_RENEWAL_2026_2027',
+  'opex ran site relocation 2026': 'OPEX_RELOCATION_2026',
+};
+
+const SOW_EQUIPMENT_MAP: Record<string, any> = {
+  'eqp add sector lte 1800 2t2r': 'ADD_SECTOR_1800_2T2R',
+  'eqp add sector lte 1800 4t4r': 'ADD_SECTOR_1800_4T4R',
+  'eqp add sector lte 900 2t2r': 'ADD_SECTOR_900_2T2R',
+  'eqp enode b relocation service': 'ENODEB_RELOCATION',
+  'eqp new ne 4g lte 1800 20 mhz': 'NEW_NE_4G_1800_20MHZ',
+  'eqp new ne 4g lte 700 10 mhz': 'NEW_NE_4G_700_10MHZ',
+  'eqp new ne 4g lte 700 10 mhz 4t4r': 'NEW_NE_4G_700_10MHZ_4T4R',
+  'eqp new ne 4g lte 900 10 mhz tambahan': 'NEW_NE_4G_900_10MHZ',
+};
+
+@Injectable()
+export class SiteDataService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async importExcel(buffer: Buffer, sheetNameParam?: string) {
+    let workbook: XLSX.WorkBook;
+    try {
+      workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
+    } catch {
+      throw new BadRequestException('File tidak dapat dibaca sebagai Excel');
+    }
+
+    let targetSheetName = '';
+    const sheetConfig = getSheetConfig();
+
+    // Prioritaskan parameter dari API/user, jika kosong gunakan dari file config JSON (`targetSheets`)
+    const configuredTarget = sheetNameParam && sheetNameParam.trim() !== '' 
+      ? sheetNameParam 
+      : sheetConfig.targetSheets?.siteData;
+
+    if (configuredTarget && configuredTarget.trim() !== '') {
+      const requested = configuredTarget.trim();
+      const found = workbook.SheetNames.find(
+        (s) => s.trim().toLowerCase() === requested.toLowerCase() || s.trim().toLowerCase().includes(requested.toLowerCase())
+      );
+      if (!found) {
+        throw new BadRequestException(
+          `Sheet dengan nama target "${configuredTarget}" (dari konfigurasi JSON / input) tidak ditemukan di file Excel. Daftar sheet yang tersedia: ${workbook.SheetNames.join(', ')}`,
+        );
+      }
+      targetSheetName = found;
+    } else {
+      targetSheetName = selectValidSheet(
+        workbook.SheetNames,
+        sheetConfig.allowedSheets?.siteData || ['site data', 'sheet1'],
+      );
+      if (!targetSheetName) {
+        throw new BadRequestException(
+          `Sheet yang valid tidak ditemukan. Sheet yang tersedia: ${workbook.SheetNames.join(', ')}`,
+        );
+      }
+    }
+
+    const sheet = workbook.Sheets[targetSheetName];
+    const rows = XLSX.utils.sheet_to_json<ImportRow>(sheet, {
+      defval: null,
+      raw: false,
+      blankrows: true,
+    });
+    if (rows.length === 0) {
+      throw new BadRequestException('Sheet Excel tidak berisi baris data');
+    }
+
+    const accepted: SiteDataCreate[] = [];
+    const skipped: Array<{ row: number; reason: string }> = [];
+    const seenSiteIds = new Set<string>();
+
+    rows.forEach((row, index) => {
+      const sourceRowNumber = index + 2;
+      const mapped = this.mapRow(row);
+      const siteId = this.asText(mapped.siteId);
+
+      if (!siteId) {
+        if (Object.values(row).some((value) => this.asText(value))) {
+          skipped.push({ row: sourceRowNumber, reason: 'site_id kosong' });
+        }
+        return;
+      }
+
+      // MktStatus validation & mapping
+      const mktStatusRaw = this.asText(mapped.mktStatus);
+      let mktStatus: MktStatus | null = null;
+      if (mktStatusRaw) {
+        const norm = this.normalizeKey(mktStatusRaw);
+        mktStatus = MKT_STATUS_MAP[norm] || null;
+        if (!mktStatus) {
+          skipped.push({ row: sourceRowNumber, reason: `MKT Status tidak dikenal: ${mktStatusRaw}` });
+          return;
+        }
+      }
+
+      // Sow validation & mapping
+      const sowRaw = this.asText(mapped.sow);
+      let sow: SowStatus | null = null;
+      if (sowRaw) {
+        const norm = this.normalizeKey(sowRaw);
+        sow = SOW_STATUS_MAP[norm] || null;
+        if (!sow) {
+          skipped.push({ row: sourceRowNumber, reason: `SOW tidak dikenal: ${sowRaw}` });
+          return;
+        }
+      }
+
+      // StatusPid validation & mapping
+      const statusPidRaw = this.asText(mapped.statusPid);
+      let statusPid: StatusPid | null = null;
+      if (statusPidRaw) {
+        const norm = this.normalizeKey(statusPidRaw);
+        statusPid = STATUS_PID_MAP[norm] || null;
+        if (!statusPid) {
+          skipped.push({ row: sourceRowNumber, reason: `Status PID tidak dikenal: ${statusPidRaw}` });
+          return;
+        }
+      }
+
+      // PidYear validation & mapping
+      const pidYearRaw = this.asText(mapped.pidYear);
+      let pidYear: PidYear | null = null;
+      if (pidYearRaw) {
+        const norm = this.normalizeKey(pidYearRaw);
+        pidYear = PID_YEAR_MAP[norm] || null;
+        if (!pidYear) {
+          skipped.push({ row: sourceRowNumber, reason: `PID Year tidak dikenal: ${pidYearRaw}` });
+          return;
+        }
+      }
+
+      // Portofolio validation & mapping
+      const portofolioRaw = this.asText(mapped.portofolio);
+      let portofolio: Portofolio | null = null;
+      if (portofolioRaw) {
+        const norm = this.normalizeKey(portofolioRaw);
+        portofolio = PORTOFOLIO_MAP[norm] || null;
+        if (!portofolio) {
+          skipped.push({ row: sourceRowNumber, reason: `Portofolio tidak dikenal: ${portofolioRaw}` });
+          return;
+        }
+      }
+
+      // Region validation & mapping
+      const regionRaw = this.asText(mapped.region);
+      let region: Region | null = null;
+      if (regionRaw) {
+        const norm = this.normalizeKey(regionRaw);
+        region = REGION_MAP[norm] || null;
+        if (!region) {
+          skipped.push({ row: sourceRowNumber, reason: `Region tidak dikenal: ${regionRaw}` });
+          return;
+        }
+      }
+
+      // ProgressProject validation & mapping
+      const progressProjectRaw = this.asText(mapped.progressProject);
+      let progressProject: ProgressProject | null = null;
+      if (progressProjectRaw) {
+        const norm = this.normalizeKey(progressProjectRaw);
+        progressProject = PROGRESS_PROJECT_MAP[norm] || null;
+        if (!progressProject) {
+          skipped.push({ row: sourceRowNumber, reason: `Progress Project tidak dikenal: ${progressProjectRaw}` });
+          return;
+        }
+      }
+
+      // StatusIoms validation & mapping
+      const statusIomsRaw = this.asText(mapped.statusIoms);
+      let statusIoms: StatusIoms | null = null;
+      if (statusIomsRaw) {
+        const norm = this.normalizeKey(statusIomsRaw);
+        statusIoms = STATUS_IOMS_MAP[norm] || null;
+        if (!statusIoms) {
+          skipped.push({ row: sourceRowNumber, reason: `Status IOMS tidak dikenal: ${statusIomsRaw}` });
+          return;
+        }
+      }
+
+      // StatusPo validation & mapping
+      const statusPoRaw = this.asText(mapped.statusPo);
+      let statusPo: StatusPo | null = null;
+      if (statusPoRaw) {
+        const norm = this.normalizeKey(statusPoRaw);
+        statusPo = STATUS_PO_MAP[norm] || null;
+        if (!statusPo) {
+          skipped.push({ row: sourceRowNumber, reason: `Status PO tidak dikenal: ${statusPoRaw}` });
+          return;
+        }
+      }
+
+      // UpdateInfraType validation & mapping
+      const updateInfraTypeRaw = this.asText(mapped.updateInfraType);
+      let updateInfraType: any = null;
+      if (updateInfraTypeRaw) {
+        const norm = this.normalizeKey(updateInfraTypeRaw);
+        updateInfraType = UPDATE_INFRA_TYPE_MAP[norm] || null;
+      }
+
+      // CapexBatch validation & mapping
+      const capexBatchRaw = this.asText(mapped.capexBatch);
+      let capexBatch: any = null;
+      if (capexBatchRaw) {
+        const norm = this.normalizeKey(capexBatchRaw);
+        capexBatch = CAPEX_BATCH_MAP[norm] || null;
+      }
+
+      // SowEquipment validation & mapping
+      const sowEquipmentRaw = this.asText(mapped.sowEquipment);
+      let sowEquipment: any = null;
+      if (sowEquipmentRaw) {
+        const norm = this.normalizeKey(sowEquipmentRaw);
+        sowEquipment = SOW_EQUIPMENT_MAP[norm] || null;
+      }
+
+      if (seenSiteIds.has(siteId)) {
+        skipped.push({ row: sourceRowNumber, reason: 'site_id duplikat di file' });
+        return;
+      }
+      seenSiteIds.add(siteId);
+
+      accepted.push({
+        siteId,
+        mkt: this.asText(mapped.mkt),
+        sow,
+        mktStatus,
+        statusPid,
+        pid: this.asText(mapped.pid),
+        pidYear,
+        portofolio,
+        region,
+        siteName: this.asText(mapped.siteName),
+        progressProject,
+        statusIoms,
+        remarks: this.asText(mapped.remarks),
+        statusPo,
+        nomorPo: this.asText(mapped.nomorPo),
+        long: this.asText(mapped.long),
+        lat: this.asText(mapped.lat),
+        capexBatch,
+        sowEquipment,
+        updateInfraType,
+        towerProvider: this.asText(mapped.towerProvider),
+      });
+    });
+
+    if (accepted.length === 0) {
+      return {
+        sheet: targetSheetName,
+        imported: 0,
+        skipped: skipped.length,
+        details: skipped,
+        message: 'Tidak ada baris dengan site_id valid untuk diimpor',
+      };
+    }
+
+    const result = await this.prisma.siteData.createMany({
+      data: accepted,
+      skipDuplicates: true,
+    });
+    const existingDuplicates = accepted.length - result.count;
+
+    return {
+      sheet: targetSheetName,
+      imported: result.count,
+      skipped: skipped.length + existingDuplicates,
+      duplicatesAlreadyInDatabase: existingDuplicates,
+      details: skipped,
+    };
+  }
+
+  private mapRow(row: ImportRow): Record<string, unknown> {
+    const mapped: Record<string, unknown> = {};
+    for (const [header, value] of Object.entries(row)) {
+      const normalizedHeader = this.normalizeHeader(header);
+      const field = HEADER_TO_FIELD[normalizedHeader];
+      if (field && MODEL_FIELDS.has(field)) {
+        mapped[field] = value;
+      }
+    }
+    return mapped;
+  }
+
+  private normalizeHeader(value: string): string {
+    return value.trim().toLowerCase().replace(/[\s-]+/g, ' ');
+  }
+
+  private normalizeKey(value: string): string {
+    return value.trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  private asText(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    const text = String(value).trim();
+    return text.length > 0 ? text : null;
+  }
+
+  async findAll(search?: string, page = 1, limit = 50) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.SiteDataWhereInput = search
+      ? {
+          OR: [
+            { siteId: { contains: search, mode: 'insensitive' } },
+            { siteName: { contains: search, mode: 'insensitive' } },
+            { mkt: { contains: search, mode: 'insensitive' } },
+            { pid: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+
+    const [data, total] = await Promise.all([
+      this.prisma.siteData.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.siteData.count({ where }),
+    ]);
+
+    return {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      data,
+    };
+  }
+
+  async findOne(id: number) {
+    return this.prisma.siteData.findUnique({
+      where: { id },
+    });
+  }
+
+  async create(dto: Record<string, any>) {
+    return this.prisma.siteData.create({
+      data: dto as any,
+    });
+  }
+
+  async update(id: number, dto: Record<string, any>) {
+    const existing = await this.findOne(id);
+    if (!existing) {
+      throw new NotFoundException(`SiteData dengan ID ${id} tidak ditemukan`);
+    }
+    return this.prisma.siteData.update({
+      where: { id },
+      data: dto as any,
+    });
+  }
+
+  async remove(id: number) {
+    const existing = await this.findOne(id);
+    if (!existing) {
+      throw new NotFoundException(`SiteData dengan ID ${id} tidak ditemukan`);
+    }
+    return this.prisma.siteData.delete({
+      where: { id },
+    });
+  }
+}

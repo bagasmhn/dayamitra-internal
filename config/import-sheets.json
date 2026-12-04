@@ -1,0 +1,22 @@
+{
+  "allowedSheets": {
+    "siteData": [
+      "site data",
+      "sitedata",
+      "site",
+      "data site",
+      "master site",
+      "sheet1"
+    ],
+    "dataWO": [
+      "wo",
+      "data wo",
+      "all wo",
+      "work order",
+      "data all wo",
+      "sheet1"
+    ]
+  },
+  "strictMatching": false,
+  "fallbackToFirstSheet": true
+}

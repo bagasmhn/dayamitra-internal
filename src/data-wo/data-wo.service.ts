@@ -1,0 +1,427 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Bulan,
+  CustomerTable,
+  SOWKOM,
+  Daerah,
+  Province,
+  ScopeTable,
+  CatalogTable,
+  Prisma,
+} from '@prisma/client';
+import * as XLSX from 'xlsx';
+import { PrismaService } from '../prisma/prisma.service';
+import { getSheetConfig, selectValidSheet } from '../common/sheet-validator.util';
+
+@Injectable()
+export class DataWoService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async importExcel(buffer: Buffer, sheetNameParam?: string) {
+    let workbook: XLSX.WorkBook;
+    try {
+      workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
+    } catch {
+      throw new BadRequestException('File tidak dapat dibaca sebagai Excel');
+    }
+
+    let targetSheetName = '';
+    const sheetConfig = getSheetConfig();
+
+    const configuredTarget =
+      sheetNameParam && sheetNameParam.trim() !== ''
+        ? sheetNameParam
+        : sheetConfig.targetSheets?.dataWO;
+
+    if (configuredTarget && configuredTarget.trim() !== '') {
+      const requested = configuredTarget.trim();
+      const found = workbook.SheetNames.find(
+        (s) =>
+          s.trim().toLowerCase() === requested.toLowerCase() ||
+          s.trim().toLowerCase().includes(requested.toLowerCase()),
+      );
+      if (!found) {
+        throw new BadRequestException(
+          `Sheet dengan nama target "${configuredTarget}" tidak ditemukan di file Excel. Daftar sheet yang tersedia: ${workbook.SheetNames.join(', ')}`,
+        );
+      }
+      targetSheetName = found;
+    } else {
+      targetSheetName = selectValidSheet(
+        workbook.SheetNames,
+        sheetConfig.allowedSheets?.dataWO || ['wo', 'sheet1', 'data wo', 'all wo'],
+      );
+      if (!targetSheetName) {
+        throw new BadRequestException(
+          `Sheet yang valid tidak ditemukan. Sheet yang tersedia: ${workbook.SheetNames.join(', ')}`,
+        );
+      }
+    }
+
+    const sheet = workbook.Sheets[targetSheetName];
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: null,
+      raw: false,
+      blankrows: false,
+      range: 1, // Baris 1 header
+    });
+
+    if (rows.length === 0) {
+      throw new BadRequestException('Sheet Excel tidak berisi baris data');
+    }
+
+    const accepted: any[] = [];
+    const skipped: Array<{ row: number; reason: string }> = [];
+
+    rows.forEach((row) => {
+      const mapped = this.mapRow(row);
+
+      const projectId = this.asText(mapped.projectId);
+      const salesOrder = this.asText(mapped.salesOrder);
+
+      if (!projectId && !salesOrder && !this.hasAnyValue(mapped)) {
+        return; // Lewati baris kosong
+      }
+
+      accepted.push({
+        bulan: this.asEnumBulan(mapped.bulan),
+        customerTable: this.asEnumCustomer(mapped.customerTable),
+        tgEtg: this.asText(mapped.tgEtg),
+        batch: this.asText(mapped.batch),
+        sowKom: this.asEnumSowKom(mapped.sowKom),
+        name: this.asText(mapped.name),
+        woReleaseDate: this.asDate(mapped.woReleaseDate),
+        salesOrder,
+        projectId,
+        pidReference: this.asText(mapped.pidReference),
+        oldSiteId: this.asText(mapped.oldSiteId),
+        siteIdTenant: this.asText(mapped.siteIdTenant),
+        siteNameTenant: this.asText(mapped.siteNameTenant),
+        daerah: this.asEnumDaerah(mapped.daerah),
+        area: this.asText(mapped.area),
+        districtOrCity: this.asText(mapped.districtOrCity),
+        province: this.asEnumProvince(mapped.province),
+        productScope: this.asText(mapped.productScope),
+        scopeTable: this.asEnumScope(mapped.scopeTable),
+        catalogTable: this.asEnumCatalog(mapped.catalogTable),
+        deploymentStatus: this.asText(mapped.deploymentStatus),
+        detailDeployment: this.asText(mapped.detailDeployment),
+        iomsStatus: this.asText(mapped.iomsStatus),
+      });
+    });
+
+    if (accepted.length === 0) {
+      return {
+        sheet: targetSheetName,
+        imported: 0,
+        skipped: skipped.length,
+        details: skipped,
+        message: 'Tidak ada baris data yang valid untuk diimpor',
+      };
+    }
+
+    const result = await this.prisma.workOrder.createMany({
+      data: accepted,
+      skipDuplicates: true,
+    });
+
+    return {
+      sheet: targetSheetName,
+      imported: result.count,
+      skipped: skipped.length,
+      details: skipped,
+    };
+  }
+
+  private mapRow(row: Record<string, unknown>): Record<string, unknown> {
+    const mapped: Record<string, unknown> = {};
+    const HEADER_TO_FIELD: Record<string, string> = {
+      bulan: 'bulan',
+      customer: 'customerTable',
+      'customer table': 'customerTable',
+      customertable: 'customerTable',
+      tg_etg: 'tgEtg',
+      'tg / etg': 'tgEtg',
+      'tg etg': 'tgEtg',
+      batch: 'batch',
+      sow_kom: 'sowKom',
+      'sow kom': 'sowKom',
+      sowkom: 'sowKom',
+      name: 'name',
+      wo_release_date: 'woReleaseDate',
+      'wo release date': 'woReleaseDate',
+      sales_order: 'salesOrder',
+      'sales order': 'salesOrder',
+      project_id: 'projectId',
+      'project id': 'projectId',
+      pid_reference: 'pidReference',
+      'pid reference': 'pidReference',
+      old_site_id: 'oldSiteId',
+      'old site id': 'oldSiteId',
+      site_id_tenant: 'siteIdTenant',
+      'site id tenant': 'siteIdTenant',
+      site_name_tenant: 'siteNameTenant',
+      'site name tenant': 'siteNameTenant',
+      daerah: 'daerah',
+      area: 'area',
+      district_or_city: 'districtOrCity',
+      'district or city': 'districtOrCity',
+      province: 'province',
+      product_scope: 'productScope',
+      'product scope': 'productScope',
+      scope_table: 'scopeTable',
+      'scope table': 'scopeTable',
+      catalog_table: 'catalogTable',
+      'catalog table': 'catalogTable',
+      deployment_status: 'deploymentStatus',
+      'deployment status': 'deploymentStatus',
+      detail_deployment: 'detailDeployment',
+      'detail deployment': 'detailDeployment',
+      status_ioms: 'iomsStatus',
+      'status ioms': 'iomsStatus',
+      'ioms status': 'iomsStatus',
+    };
+
+    for (const [header, value] of Object.entries(row)) {
+      const normalizedHeader = header.trim().toLowerCase().replace(/[\s-]+/g, ' ');
+      const field = HEADER_TO_FIELD[normalizedHeader];
+      if (field) {
+        mapped[field] = value;
+      }
+    }
+    return mapped;
+  }
+
+  private asText(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    const text = String(value).trim();
+    return text.length > 0 ? text : null;
+  }
+
+  private asDate(value: unknown): Date | null {
+    const text = this.asText(value);
+    if (!text) return null;
+    const date = new Date(text);
+    return isNaN(date.getTime()) ? null : date;
+  }
+
+  private asEnumBulan(val: unknown): Bulan | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const norm = text.toLowerCase();
+    if (norm.includes('jan') || norm.includes('01')) return Bulan.JANUARI;
+    if (norm.includes('feb') || norm.includes('02')) return Bulan.FEBRUARI;
+    if (norm.includes('mar') || norm.includes('03')) return Bulan.MARET;
+    if (norm.includes('apr') || norm.includes('04')) return Bulan.APRIL;
+    if (norm.includes('mei') || norm.includes('may') || norm.includes('05')) return Bulan.MEI;
+    if (norm.includes('jun') || norm.includes('06')) return Bulan.JUNI;
+    if (norm.includes('jul') || norm.includes('07')) return Bulan.JULI;
+    if (norm.includes('agu') || norm.includes('aug') || norm.includes('08')) return Bulan.AGUSTUS;
+    if (norm.includes('sep') || norm.includes('09')) return Bulan.SEPTEMBER;
+    if (norm.includes('okt') || norm.includes('oct') || norm.includes('10')) return Bulan.OKTOBER;
+    if (norm.includes('nov') || norm.includes('11')) return Bulan.NOVEMBER;
+    if (norm.includes('des') || norm.includes('dec') || norm.includes('12')) return Bulan.DESEMBER;
+    return null;
+  }
+
+  private asEnumCustomer(val: unknown): CustomerTable | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const upper = text.toUpperCase();
+    if (upper.includes('XL')) return CustomerTable.XL;
+    if (upper.includes('TSEL') || upper.includes('TELKOMSEL')) return CustomerTable.Tsel;
+    if (upper.includes('TELKOM')) return CustomerTable.Telkom;
+    if (upper.includes('SURGE')) return CustomerTable.Surge;
+    if (upper.includes('MYREP')) return CustomerTable.MyRep;
+    if (upper.includes('IOH') || upper.includes('INDOSAT')) return CustomerTable.IoH;
+    return CustomerTable.Others;
+  }
+
+  private asEnumSowKom(val: unknown): SOWKOM | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const upper = text.toUpperCase();
+    if (upper.includes('COLLO TP') || upper.includes('COLLOTP')) return SOWKOM.COLLO_TP;
+    if (upper.includes('EASY POLE')) return SOWKOM.EASY_POLE;
+    if (upper.includes('ONE LEG')) return SOWKOM.ONE_LEG;
+    if (upper.includes('B2S')) return SOWKOM.B2S;
+    if (upper.includes('COLO')) return SOWKOM.COLO;
+    return null;
+  }
+
+  private asEnumDaerah(val: unknown): Daerah | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const upper = text.toUpperCase();
+    if (upper.includes('TENGAH')) return Daerah.JAWA_TENGAH;
+    if (upper.includes('TIMUR')) return Daerah.JAWA_TIMUR;
+    if (upper.includes('BALI')) return Daerah.BALINUSRA;
+    return null;
+  }
+
+  private asEnumProvince(val: unknown): Province | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const upper = text.toUpperCase();
+    if (upper.includes('TENGAH')) return Province.PROVINSI_JAWA_TENGAH;
+    if (upper.includes('TIMUR')) return Province.PROVINSI_JAWA_TIMUR;
+    if (upper.includes('BALI')) return Province.PROVINSI_BALI;
+    if (upper.includes('YOGYA')) return Province.DI_YOGYAKARTA;
+    if (upper.includes('NTB')) return Province.PROVINSI_NTB;
+    if (upper.includes('NTT')) return Province.PROVINSI_NTT;
+    return null;
+  }
+
+  private asEnumScope(val: unknown): ScopeTable | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const lower = text.toLowerCase();
+    if (lower.includes('new ring')) return ScopeTable.NEW_RING;
+    if (lower.includes('new span')) return ScopeTable.NEW_SPAN;
+    if (lower.includes('not paid service')) return ScopeTable.NOT_PAID_SERVICE;
+    if (lower === 'otc') return ScopeTable.OTC;
+    if (lower.includes('paid service')) return ScopeTable.PAID_SERVICE;
+    if (lower.includes('power to tower')) return ScopeTable.POWER_TO_TOWER;
+    if (lower.includes('relocation')) return ScopeTable.RELOCATION;
+    if (lower.includes('sewa lahan')) return ScopeTable.SEWA_LAHAN;
+    if (lower === 'sps') return ScopeTable.SPS;
+    if (lower.includes('solution') || lower.includes('solusion')) return ScopeTable.SOLUSION;
+    if (lower.includes('access fo')) return ScopeTable.ACCESS_FO_TO_SITE;
+    if (lower === 'ftth') return ScopeTable.FTTH;
+    if (lower === 'fttt') return ScopeTable.FTTT;
+    if (lower.includes('insert ring')) return ScopeTable.INSERT_RING;
+    if (lower.includes('insert site')) return ScopeTable.INSERT_SITE;
+    if (lower.includes('insert span')) return ScopeTable.INSERT_SPAN;
+    if (lower.includes('new b2s') || lower.includes('b2s')) return ScopeTable.NEWBS2S;
+    if (lower.includes('new colo') || lower.includes('colo')) return ScopeTable.NEWCOLO;
+    if (lower.includes('new reseller') || lower.includes('reseller')) return ScopeTable.NEWRESELLER;
+    return null;
+  }
+
+  private asEnumCatalog(val: unknown): CatalogTable | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const upper = text.toUpperCase();
+    if (upper.includes('RESELLER')) return CatalogTable.RESELLER;
+    if (upper.includes('COLO')) return CatalogTable.COLO;
+    if (upper.includes('B2S')) return CatalogTable.B2S;
+    return null;
+  }
+
+  private hasAnyValue(mapped: Record<string, unknown>): boolean {
+    return Object.values(mapped).some(
+      (v) => v !== null && v !== undefined && String(v).trim() !== '',
+    );
+  }
+
+  async findByFilters(
+    scopeTables?: string | string[],
+    customerTables?: string | string[],
+    provinces?: string | string[],
+    daerahs?: string | string[],
+    sowKoms?: string | string[],
+    bulans?: string | string[],
+    catalogTables?: string | string[],
+  ) {
+    const andConditions: Prisma.WorkOrderWhereInput[] = [];
+
+    const addEnumFilter = (
+      field: keyof Prisma.WorkOrderWhereInput,
+      values?: string | string[],
+    ) => {
+      const arr = Array.isArray(values) ? values : values ? [values] : [];
+      const cleanArr = arr.map((v) => v.trim()).filter((v) => v.length > 0);
+      if (cleanArr.length > 0) {
+        andConditions.push({
+          [field]: {
+            in: cleanArr,
+          },
+        });
+      }
+    };
+
+    addEnumFilter('scopeTable', scopeTables);
+    addEnumFilter('customerTable', customerTables);
+    addEnumFilter('province', provinces);
+    addEnumFilter('daerah', daerahs);
+    addEnumFilter('sowKom', sowKoms);
+    addEnumFilter('bulan', bulans);
+    addEnumFilter('catalogTable', catalogTables);
+
+    const where: Prisma.WorkOrderWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {};
+
+    const [data, total] = await Promise.all([
+      this.prisma.workOrder.findMany({ where }),
+      this.prisma.workOrder.count({ where }),
+    ]);
+
+    return {
+      total,
+      data,
+    };
+  }
+
+  async findAll(search?: string, page = 1, limit = 50) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.WorkOrderWhereInput = search
+      ? {
+          OR: [
+            { projectId: { contains: search, mode: 'insensitive' } },
+            { salesOrder: { contains: search, mode: 'insensitive' } },
+            { siteIdTenant: { contains: search, mode: 'insensitive' } },
+            { siteNameTenant: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+
+    const [data, total] = await Promise.all([
+      this.prisma.workOrder.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.workOrder.count({ where }),
+    ]);
+
+    return {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      data,
+    };
+  }
+
+  async findOne(id: number) {
+    const item = await this.prisma.workOrder.findUnique({
+      where: { id },
+    });
+    if (!item) {
+      throw new NotFoundException(`WorkOrder dengan ID ${id} tidak ditemukan`);
+    }
+    return item;
+  }
+
+  async create(dto: Record<string, any>) {
+    return this.prisma.workOrder.create({
+      data: dto as any,
+    });
+  }
+
+  async update(id: number, dto: Record<string, any>) {
+    await this.findOne(id);
+    return this.prisma.workOrder.update({
+      where: { id },
+      data: dto as any,
+    });
+  }
+
+  async remove(id: number) {
+    await this.findOne(id);
+    return this.prisma.workOrder.delete({
+      where: { id },
+    });
+  }
+}

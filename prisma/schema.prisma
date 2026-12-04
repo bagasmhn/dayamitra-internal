@@ -1,0 +1,266 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  fullName  String
+  password  String
+  role      Role     @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model SiteData {
+  id              Int              @id @default(autoincrement())
+  mkt             String?          @db.VarChar(100)
+  sow             SowStatus?       @map("sow")
+  mktStatus       MktStatus?       @map("mkt_status")
+  statusPid       StatusPid?       @map("status_pid")
+  pid             String?          @db.VarChar(100)
+  pidYear         PidYear?         @map("pid_year")
+  portofolio      Portofolio?      @map("portofolio")
+  region          Region?          @map("region")
+  siteId          String           @unique @map("site_id") @db.VarChar(100)
+  siteName        String?          @map("site_name") @db.VarChar(255)
+  progressProject ProgressProject? @map("progress_project")
+  statusIoms      StatusIoms?      @map("status_ioms")
+  remarks         String?
+  statusPo        StatusPo?        @map("status_po")
+  nomorPo         String?          @map("nomor_po") @db.VarChar(100)
+  long            String?          @db.VarChar(50)
+  lat             String?          @db.VarChar(50)
+  capexBatch      CapexBatch?      @map("capex_batch")
+  sowEquipment    SowEquipment?    @map("sow_equipment")
+  updateInfraType UpdateInfraType? @map("update_infra_type")
+  towerProvider   String?          @map("tower_provider") @db.VarChar(100)
+
+  @@map("site_data")
+}
+
+model WorkOrder {
+  id                Int           @id @default(autoincrement())
+  bulan             Bulan?
+  customerTable     CustomerTable? @map("Customer Table")
+  tgEtg             String?       @map("TG / ETG")
+  batch             String?
+  sowKom            SOWKOM?       @map("SOW KOM")
+  name              String?
+  woReleaseDate     DateTime?     @db.Date @map("WO Release Date")
+  salesOrder        String?       @map("Sales Order")
+  projectId         String?       @map("Project ID")
+  pidReference      String?       @map("PID Reference")
+  oldSiteId         String?       @map("Old Site ID")
+  siteIdTenant      String?       @map("Site ID Tenant")
+  siteNameTenant    String?       @map("Site Name Tenant")
+  daerah            Daerah?
+  area              String?
+  districtOrCity    String?       @map("District or City")
+  province          Province?
+  productScope      String?       @map("Product Scope")
+  scopeTable        ScopeTable?   @map("Scope Table")
+  catalogTable      CatalogTable? @map("Catalog Table")
+  deploymentStatus  String?       @map("Deployment Status")
+  detailDeployment String?        @map("Detail Deployment")
+  iomsStatus        String?       @map("IOMS Status")
+
+  @@map("work_order")
+}
+
+enum Role {
+  USER
+  ADMIN
+  SUPERADMIN
+}
+
+enum MktStatus {
+  CONTINUE_MKT     @map("CONTINUE MKT")
+  DROP_MKT         @map("DROP MKT")
+  CONTINUE_NON_MKT @map("CONTINUE - NON MKT")
+}
+
+enum SowStatus {
+  BATCH_1_2026 @map("Batch#1 2026")
+  BATCH_2_2026 @map("Batch#2 2026")
+  BATCH_3_2026 @map("Batch#3 2026")
+  RECOVERY
+  REFINEMENT
+  RESCOPING
+}
+
+enum StatusPid {
+  NO_NEED      @map("no need")
+  PID_RELEASED @map("pid released")
+  NY_WO        @map("ny wo")
+}
+
+enum PidYear {
+  YEAR_2023 @map("2023")
+  YEAR_2025 @map("2025")
+  YEAR_2026 @map("2026")
+  NO        @map("NO")
+  NY        @map("NY")
+}
+
+enum Portofolio {
+  B2S
+  COLO
+}
+
+enum Region {
+  R05_JAWA_TENGAH     @map("R05 Jawa Tengah")
+  R06_JAWA_TIMUR      @map("R06 Jawa Timur")
+  R07_BALINUSRA       @map("R07 Bali Nusra")
+  R05_JAWA_TENGAH_ALT @map("R05JAWA TENGAH")
+  R06_JAWA_TIMUR_ALT  @map("R06JAWA TIMUR")
+}
+
+enum ProgressProject {
+  PRG_03_SIS_SES   @map("03. SIS/SES")
+  PRG_04_SITAC     @map("04. SITAC")
+  PRG_05_RFC       @map("05. RFC")
+  PRG_06_CME       @map("06. CME")
+  PRG_07_SRFI      @map("07. SRFI")
+  PRG_08_RFI       @map("08. RFI")
+  PRG_11_DROP      @map("11 -Drop")
+  PRG_1_BAST_BAUF  @map("1-BAST/BAUF")
+  PRG_1_BAST_BAUST @map("1-BAST/BAUST")
+  PRG_2_RFI        @map("2-RFI")
+  PRG_4_CME        @map("4-CME")
+  PRG_6_SITAC      @map("6-SITAC")
+  CME              @map("CME")
+  DROP             @map("Drop")
+  RFI              @map("RFI")
+  SITAC            @map("SITAC")
+  NA               @map("#N/A")
+}
+
+enum StatusIoms {
+  IOMS_1_DRM     @map("1. DRM Manual")
+  IOMS_10_DROP   @map("10. Drop")
+  IOMS_11_NONEED @map("11. No Need")
+  IOMS_2_EDRM    @map("2. e-DRM")
+  IOMS_3_ERFC    @map("3. e-RFC")
+  IOMS_4_ERFI    @map("4. e-RFI")
+  IOMS_5_EBOQ    @map("5. e-BOQ & e-BAPWPP")
+  IOMS_7_BAUT    @map("7. BAUT")
+  IOMS_8_BAST    @map("BAST")
+  IOMS_9_INVOICE @map("9. Invoice")
+}
+
+enum StatusPo {
+  NY_PO       @map("NY PO")
+  PO_RELEASED @map("PO released")
+  NO_NEED     @map("NO NEED")
+}
+
+enum UpdateInfraType {
+  B2S       @map("B2S")
+  ONE_LEG   @map("One Leg")
+  EASY_POLE @map("Easy Pole")
+  COLLO_TP  @map("Collo TP")
+}
+
+enum CapexBatch {
+  ACCELERATION_SUPPORT_RESCOPING @map("Acceleration Support Rescoping HBTS")
+  OPEX_NEW_INFRA_B1_2025         @map("OPEX RAN New Infra Batch1 2025")
+  OPEX_NEW_INFRA_B1_2026         @map("OPEX RAN New Infra Batch1 2026")
+  OPEX_NEW_INFRA_B2_2026         @map("OPEX RAN New Infra Batch2 2026")
+  OPEX_NEW_INFRA_B3_2026         @map("OPEX RAN New Infra Batch3 2026")
+  OPEX_RENEWAL_2026_2027         @map("OPEX RAN Renewal 2026-2027")
+  OPEX_RELOCATION_2026           @map("OPEX RAN Site Relocation 2026")
+}
+
+enum SowEquipment {
+  ADD_SECTOR_1800_2T2R     @map("EQP Add Sector LTE 1800 2T2R")
+  ADD_SECTOR_1800_4T4R     @map("EQP Add Sector LTE 1800 4T4R")
+  ADD_SECTOR_900_2T2R      @map("EQP Add Sector LTE 900 2T2R")
+  ENODEB_RELOCATION        @map("EQP eNode B Relocation Service")
+  NEW_NE_4G_1800_20MHZ     @map("EQP New NE 4G LTE 1800 20 Mhz")
+  NEW_NE_4G_700_10MHZ      @map("EQP New NE 4G LTE 700 10 MHz")
+  NEW_NE_4G_700_10MHZ_4T4R @map("EQP New NE 4G LTE 700 10 Mhz 4T4R")
+  NEW_NE_4G_900_10MHZ      @map("EQP New NE 4G LTE 900 10 Mhz tambahan")
+}
+enum Bulan {
+  JANUARI   @map("01. Januari")
+  FEBRUARI  @map("02. Februari")
+  MARET     @map("03. Maret")
+  APRIL     @map("04. April")
+  MEI       @map("05. Mei")
+  JUNI      @map("06. Juni")
+  JULI      @map("07. Juli")
+  AGUSTUS   @map("08. Agustus")
+  SEPTEMBER @map("09. September")
+  OKTOBER   @map("10. Oktober")
+  NOVEMBER  @map("11. November")
+  DESEMBER  @map("12. Desember")
+}
+
+enum CustomerTable {
+  XL
+  Tsel
+  Telkom
+  Surge
+  Others
+  MyRep
+  IoH
+}
+
+enum SOWKOM {
+  B2S
+  COLO
+  COLLO_TP   @map("Collo TP")
+  EASY_POLE  @map("Easy Pole")
+  ONE_LEG    @map("One Leg")
+}
+
+enum Daerah {
+  JAWA_TENGAH @map("Jawa Tengah")
+  JAWA_TIMUR  @map("Jawa Timur")
+  BALINUSRA   @map("Balinusra")
+}
+
+enum Province {
+  PROVINSI_JAWA_TENGAH @map("Provinsi Jawa Tengah")
+  PROVINSI_JAWA_TIMUR  @map("Provinsi Jawa Timur")
+  PROVINSI_BALI        @map("Provinsi Bali")
+  DI_YOGYAKARTA        @map("DI Yogyakarta")
+  PROVINSI_NTB         @map("Provinsi Nusa Tengara Barat")
+  PROVINSI_NTT         @map("Provinsi Nusa Tengara Timur")
+}
+
+enum ScopeTable {
+  NEWBS2S             @map("New B2S")
+  NEWCOLO             @map("New Colo")
+  NEWRESELLER         @map("New Reseller")
+  RELOCATION          @map("Relocation")
+  SOLUSION            @map("Solution")
+  NEW_RING            @map("New Ring")
+  NEW_SPAN            @map("new span")
+  NOT_PAID_SERVICE    @map("Not Paid Service")
+  OTC                 @map("OTC")
+  PAID_SERVICE        @map("Paid Service")
+  POWER_TO_TOWER      @map("Power To Tower - Recurring")
+  SEWA_LAHAN          @map("Sewa Lahan")
+  SPS                 @map("SPS")
+  ACCESS_FO_TO_SITE   @map("Access FO to Site")
+  FTTH                @map("FTTH")
+  FTTT                @map("FTTT")
+  INSERT_RING         @map("insert ring")
+  INSERT_SITE         @map("Insert Site")
+  INSERT_SPAN         @map("insert span")
+}
+
+enum CatalogTable {
+  B2S
+  COLO
+  RESELLER
+}

@@ -1,0 +1,62 @@
+import { Controller, Post, Body, UseGuards, Req, Get, Patch, Param, ParseIntPipe } from '@nestjs/common';
+import { AuthService } from './auth.service';
+import { RegisterDto, LoginDto, ChangePasswordDto, UpdateRoleDto, UpdateProfileDto } from './dto/auth.dto';
+import { JwtAuthGuard } from './guard/jwt-auth.guard';
+import { RolesGuard } from './guard/roles.guard';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Roles } from './decorators/roles.decorators';
+import { Role } from '@prisma/client';
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly authService: AuthService) {}
+
+  @Post('register')
+  async register(@Body() dto: RegisterDto) {
+    return this.authService.register(dto);
+  }
+
+  @Post('login')
+  async login(@Body() dto: LoginDto) {
+    return this.authService.login(dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('change-password')
+  async changePassword(@Req() req, @Body() dto: ChangePasswordDto) {
+    const userId = req.user.id;
+    return this.authService.changePassword(userId, dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Patch('profile')
+  async updateProfile(@Req() req, @Body() dto: UpdateProfileDto) {
+    const userId = req.user.id;
+    return this.authService.updateProfile(userId, dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Get('users')
+  async getAllUsers(@Req() req) {
+    // Opsional: Bisa dibatasi hanya ADMIN/SUPERADMIN atau dibiarkan untuk melihat daftar user
+    return this.authService.getAllUsers();
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(
+    JwtAuthGuard,
+    RolesGuard,
+  )
+  @Roles(Role.SUPERADMIN)
+  @Patch('users/:id/role')
+  async updateUserRole(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateRoleDto,
+    @Req() req,
+  ) {
+    const currentUserId = req.user.id;
+    return this.authService.updateUserRole(id, dto, currentUserId);
+  }
+}
