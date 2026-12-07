@@ -234,7 +234,7 @@ export class DataWoService {
     if (upper.includes('SURGE')) return CustomerTable.Surge;
     if (upper.includes('MYREP')) return CustomerTable.MyRep;
     if (upper.includes('IOH') || upper.includes('INDOSAT')) return CustomerTable.IoH;
-    return CustomerTable.Others;
+    return null;
   }
 
   private asEnumSowKom(val: unknown): SOWKOM | null {
@@ -275,6 +275,11 @@ export class DataWoService {
   private asEnumScope(val: unknown): ScopeTable | null {
     const text = this.asText(val);
     if (!text) return null;
+    const upper = text.toUpperCase();
+    // Direct match against Prisma enum keys if passed directly (e.g. "NEWBS2S")
+    if (upper === 'NEWBS2S' || ScopeTable[upper as keyof typeof ScopeTable]) {
+      return ScopeTable[upper as keyof typeof ScopeTable];
+    }
     const lower = text.toLowerCase();
     if (lower.includes('new ring')) return ScopeTable.NEW_RING;
     if (lower.includes('new span')) return ScopeTable.NEW_SPAN;
@@ -328,25 +333,31 @@ export class DataWoService {
     const addEnumFilter = (
       field: keyof Prisma.WorkOrderWhereInput,
       values?: string | string[],
+      converter?: (v: unknown) => any,
     ) => {
       const arr = Array.isArray(values) ? values : values ? [values] : [];
       const cleanArr = arr.map((v) => v.trim()).filter((v) => v.length > 0);
       if (cleanArr.length > 0) {
-        andConditions.push({
-          [field]: {
-            in: cleanArr,
-          },
-        });
+        const converted = converter
+          ? cleanArr.map((v) => converter(v)).filter((v) => v !== null && v !== undefined)
+          : cleanArr;
+        if (converted.length > 0) {
+          andConditions.push({
+            [field]: {
+              in: converted,
+            },
+          });
+        }
       }
     };
 
-    addEnumFilter('scopeTable', scopeTables);
-    addEnumFilter('customerTable', customerTables);
-    addEnumFilter('province', provinces);
-    addEnumFilter('daerah', daerahs);
-    addEnumFilter('sowKom', sowKoms);
-    addEnumFilter('bulan', bulans);
-    addEnumFilter('catalogTable', catalogTables);
+    addEnumFilter('scopeTable', scopeTables, (v) => this.asEnumScope(v));
+    addEnumFilter('customerTable', customerTables, (v) => this.asEnumCustomer(v));
+    addEnumFilter('province', provinces, (v) => this.asEnumProvince(v));
+    addEnumFilter('daerah', daerahs, (v) => this.asEnumDaerah(v));
+    addEnumFilter('sowKom', sowKoms, (v) => this.asEnumSowKom(v));
+    addEnumFilter('bulan', bulans, (v) => this.asEnumBulan(v));
+    addEnumFilter('catalogTable', catalogTables, (v) => this.asEnumCatalog(v));
 
     const where: Prisma.WorkOrderWhereInput =
       andConditions.length > 0 ? { AND: andConditions } : {};

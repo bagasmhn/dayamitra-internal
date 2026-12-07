@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
-import { RegisterDto, LoginDto, ChangePasswordDto, UpdateRoleDto, UpdateProfileDto } from './dto/auth.dto';
+import { RegisterDto, LoginDto, ChangePasswordDto, UpdateRoleDto, UpdateProfileDto, CreateUserDto, UpdateUserDto } from './dto/auth.dto';
 import * as bcrypt from 'bcrypt';
 import { Role } from '@prisma/client';
 
@@ -183,5 +183,167 @@ export class AuthService {
         createdAt: true,
       },
     });
+  }
+
+  async getUserById(id: number) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User tidak ditemukan.');
+    }
+
+    return user;
+  }
+
+  async createUser(dto: CreateUserDto, currentUser: any) {
+    // If ADMIN tries to create a SUPERADMIN, forbid it
+    if (currentUser.role === Role.ADMIN && dto.role === Role.SUPERADMIN) {
+      throw new ForbiddenException('ADMIN tidak diizinkan membuat akun SUPERADMIN.');
+    }
+
+    const email = dto.email.toLowerCase().trim();
+    const existing = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existing) {
+      throw new ConflictException('Email sudah terdaftar.');
+    }
+
+    const hashedPassword = await bcrypt.hash(dto.password, 10);
+
+    const user = await this.prisma.user.create({
+      data: {
+        fullName: dto.fullName,
+        email,
+        password: hashedPassword,
+        role: dto.role,
+      },
+    });
+
+    return {
+      message: 'User berhasil dibuat.',
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+      },
+    };
+  }
+
+  async updateUser(targetUserId: number, dto: UpdateUserDto, currentUser: any) {
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+    });
+
+    if (!targetUser) {
+      throw new NotFoundException('User tidak ditemukan.');
+    }
+
+    // Restriction checks:
+    // 1. ADMIN cannot edit SUPERADMIN
+    if (currentUser.role === Role.ADMIN && targetUser.role === Role.SUPERADMIN) {
+      throw new ForbiddenException('ADMIN tidak berhak mengubah akun SUPERADMIN.');
+    }
+
+    // 2. ADMIN cannot set role to SUPERADMIN or change another ADMIN's role if needed, or if ADMIN tries to set role to SUPERADMIN
+    if (currentUser.role === Role.ADMIN && dto.role === Role.SUPERADMIN) {
+      throw new ForbiddenException('ADMIN tidak berhak memberikan role SUPERADMIN.');
+    }
+
+    const email = dto.email.toLowerCase().trim();
+    const existingEmail = await this.prisma.user.findFirst({
+      where: {
+        email,
+        NOT: { id: targetUserId },
+      },
+    });
+
+    if (existingEmail) {
+      throw new ConflictException('Email sudah digunakan oleh user lain.');
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: targetUserId },
+      data: {
+        fullName: dto.fullName,
+        email,
+        role: dto.role,
+      },
+    });
+
+    return {
+      message: 'User berhasil diperbarui.',
+      user: {
+        id: updated.id,
+        fullName: updated.fullName,
+        email: updated.email,
+        role: updated.role,
+      },
+    };
+  }
+
+  async resetUserPassword(targetUserId: number, newPassword: string | undefined, currentUser: any) {
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+    });
+
+    if (!targetUser) {
+      throw new NotFoundException('User tidak ditemukan.');
+    }
+
+    if (currentUser.role === Role.ADMIN && targetUser.role === Role.SUPERADMIN) {
+      throw new ForbiddenException('ADMIN tidak berhak mereset password SUPERADMIN.');
+    }
+
+    const passwordToSet = newPassword || 'mitratel123';
+    const hashedPassword = await bcrypt.hash(passwordToSet, 10);
+
+    await this.prisma.user.update({
+      where: { id: targetUserId },
+      data: { password: hashedPassword },
+    });
+
+    return {
+      message: `Password user ${targetUser.fullName} berhasil direset.`,
+      defaultPassword: newPassword ? undefined : passwordToSet,
+    };
+  }
+
+  async deleteUser(targetUserId: number, currentUser: any) {
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+    });
+
+    if (!targetUser) {
+      throw new NotFoundException('User tidak ditemukan.');
+    }
+
+    if (currentUser.role === Role.ADMIN && targetUser.role === Role.SUPERADMIN) {
+      throw new ForbiddenException('ADMIN tidak berhak menghapus akun SUPERADMIN.');
+    }
+
+    if (targetUser.id === currentUser.id) {
+      throw new ForbiddenException('Anda tidak dapat menghapus akun Anda sendiri.');
+    }
+
+    await this.prisma.user.delete({
+      where: { id: targetUserId },
+    });
+
+    return {
+      message: `User ${targetUser.fullName} berhasil dihapus.`,
+    };
   }
 }

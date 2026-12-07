@@ -44,6 +44,39 @@ export class UpdateRoleDto {
   role!: Role;
 }
 
+export class CreateUserDto {
+  @IsString()
+  @IsNotEmpty()
+  fullName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  email!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(6)
+  password!: string;
+
+  @IsEnum(Role)
+  @IsNotEmpty()
+  role!: Role;
+}
+
+export class UpdateUserDto {
+  @IsString()
+  @IsNotEmpty()
+  fullName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  email!: string;
+
+  @IsEnum(Role)
+  @IsNotEmpty()
+  role!: Role;
+}
+
 export class UpdateProfileDto {
   @IsString()
   @IsNotEmpty()

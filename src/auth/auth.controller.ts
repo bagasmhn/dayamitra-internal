@@ -1,6 +1,6 @@
-import { Controller, Post, Body, UseGuards, Req, Get, Patch, Param, ParseIntPipe } from '@nestjs/common';
+import { Controller, Post, Body, UseGuards, Req, Get, Patch, Delete, Param, ParseIntPipe } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { RegisterDto, LoginDto, ChangePasswordDto, UpdateRoleDto, UpdateProfileDto } from './dto/auth.dto';
+import { RegisterDto, LoginDto, ChangePasswordDto, UpdateRoleDto, UpdateProfileDto, CreateUserDto, UpdateUserDto } from './dto/auth.dto';
 import { JwtAuthGuard } from './guard/jwt-auth.guard';
 import { RolesGuard } from './guard/roles.guard';
 import { ApiBearerAuth } from '@nestjs/swagger';
@@ -37,11 +37,59 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
   @Get('users')
   async getAllUsers(@Req() req) {
-    // Opsional: Bisa dibatasi hanya ADMIN/SUPERADMIN atau dibiarkan untuk melihat daftar user
     return this.authService.getAllUsers();
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Get('users/:id')
+  async getUserById(@Param('id', ParseIntPipe) id: number) {
+    return this.authService.getUserById(id);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Post('users')
+  async createUser(@Body() dto: CreateUserDto, @Req() req) {
+    return this.authService.createUser(dto, req.user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Patch('users/:id')
+  async updateUser(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateUserDto,
+    @Req() req,
+  ) {
+    return this.authService.updateUser(id, dto, req.user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Patch('users/:id/reset-password')
+  async resetUserPassword(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { password?: string },
+    @Req() req,
+  ) {
+    return this.authService.resetUserPassword(id, body.password, req.user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Delete('users/:id')
+  async deleteUser(@Param('id', ParseIntPipe) id: number, @Req() req) {
+    return this.authService.deleteUser(id, req.user);
   }
 
   @ApiBearerAuth()
