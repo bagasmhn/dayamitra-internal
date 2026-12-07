@@ -12,10 +12,14 @@ import {
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../prisma/prisma.service';
 import { getSheetConfig, selectValidSheet } from '../common/sheet-validator.util';
+import { DeleteHistoryService } from '../common/delete-history.service';
 
 @Injectable()
 export class DataWoService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly deleteHistoryService: DeleteHistoryService,
+  ) {}
 
   async importExcel(buffer: Buffer, sheetNameParam?: string) {
     let workbook: XLSX.WorkBook;
@@ -120,8 +124,13 @@ export class DataWoService {
       };
     }
 
+    // Ubah status data lama menjadi "data lama" sebelum import baru
+    await this.prisma.workOrder.updateMany({
+      data: { statusData: 'data lama' },
+    });
+
     const result = await this.prisma.workOrder.createMany({
-      data: accepted,
+      data: accepted.map((item) => ({ ...item, statusData: 'data baru' })),
       skipDuplicates: true,
     });
 
@@ -417,7 +426,10 @@ export class DataWoService {
 
   async create(dto: Record<string, any>) {
     return this.prisma.workOrder.create({
-      data: dto as any,
+      data: {
+        ...dto,
+        statusData: 'edit manual',
+      } as any,
     });
   }
 
@@ -425,14 +437,41 @@ export class DataWoService {
     await this.findOne(id);
     return this.prisma.workOrder.update({
       where: { id },
-      data: dto as any,
+      data: {
+        ...dto,
+        statusData: 'edit manual',
+      } as any,
     });
   }
 
-  async remove(id: number) {
-    await this.findOne(id);
-    return this.prisma.workOrder.delete({
+  async remove(id: number, user?: any) {
+    const existing = await this.findOne(id);
+    const deleted = await this.prisma.workOrder.delete({
       where: { id },
     });
+    await this.deleteHistoryService.logDelete('WorkOrder', id, existing, user);
+    return deleted;
+  }
+
+  async removeMany(ids: number[], user?: any) {
+    const items = await this.prisma.workOrder.findMany({
+      where: { id: { in: ids } },
+    });
+    const deleted = await this.prisma.workOrder.deleteMany({
+      where: { id: { in: ids } },
+    });
+    for (const item of items) {
+      await this.deleteHistoryService.logDelete('WorkOrder', item.id, item, user);
+    }
+    return deleted;
+  }
+
+  async removeAll(user?: any) {
+    const items = await this.prisma.workOrder.findMany();
+    const deleted = await this.prisma.workOrder.deleteMany({});
+    for (const item of items) {
+      await this.deleteHistoryService.logDelete('WorkOrder', item.id, item, user);
+    }
+    return deleted;
   }
 }

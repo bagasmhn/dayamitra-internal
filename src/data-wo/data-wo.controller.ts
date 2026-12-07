@@ -11,6 +11,7 @@ import {
   UseGuards,
   UseInterceptors,
   Body,
+  Req,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -197,8 +198,27 @@ export class DataWoController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Delete('batch')
+  async removeMany(@Body() body: { ids: number[] }, @Req() req: any) {
+    if (!body?.ids || !Array.isArray(body.ids) || body.ids.length === 0) {
+      throw new BadRequestException('Field "ids" berupa array number wajib dikirim');
+    }
+    return this.dataWoService.removeMany(body.ids, req.user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Delete('all')
+  async removeAll(@Req() req: any) {
+    return this.dataWoService.removeAll(req.user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    return this.dataWoService.remove(Number(id));
+  async remove(@Param('id') id: string, @Req() req: any) {
+    return this.dataWoService.remove(Number(id), req.user);
   }
 }

@@ -19,8 +19,21 @@ model User {
   @@map("users")
 }
 
+model DeleteHistory {
+  id             Int      @id @default(autoincrement())
+  entityName     String   @map("entity_name") // e.g. "SiteData", "WorkOrder"
+  recordId       Int      @map("record_id")
+  recordData     Json?    @map("record_data")
+  deletedAt      DateTime @default(now()) @map("deleted_at")
+  deletedBy      Int?     @map("deleted_by")
+  deletedByName  String?  @map("deleted_by_name")
+
+  @@map("delete_histories")
+}
+
 model SiteData {
   id              Int              @id @default(autoincrement())
+  statusData      String?          @default("data baru") @map("status_data")
   mkt             String?          @db.VarChar(100)
   sow             SowStatus?       @map("sow")
   mktStatus       MktStatus?       @map("mkt_status")
@@ -48,6 +61,7 @@ model SiteData {
 
 model WorkOrder {
   id                Int           @id @default(autoincrement())
+  statusData        String?       @default("data baru") @map("status_data")
   bulan             Bulan?
   customerTable     CustomerTable? @map("Customer Table")
   tgEtg             String?       @map("TG / ETG")

@@ -12,6 +12,7 @@ import {
   UseGuards,
   UseInterceptors,
   NotFoundException,
+  Req,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -125,8 +126,27 @@ export class SiteDataController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Delete('batch')
+  async removeMany(@Body() body: { ids: number[] }, @Req() req: any) {
+    if (!body?.ids || !Array.isArray(body.ids) || body.ids.length === 0) {
+      throw new BadRequestException('Field "ids" berupa array number wajib dikirim');
+    }
+    return this.siteDataService.removeMany(body.ids, req.user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Delete('all')
+  async removeAll(@Req() req: any) {
+    return this.siteDataService.removeAll(req.user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    return this.siteDataService.remove(Number(id));
+  async remove(@Param('id') id: string, @Req() req: any) {
+    return this.siteDataService.remove(Number(id), req.user);
   }
 }

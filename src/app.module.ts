@@ -8,8 +8,10 @@ import { SeedService } from './seed.service';
 import { SiteDataModule } from './site-data/site-data.module';
 import { DataWoModule } from './data-wo/data-wo.module';
 
+import { DeleteHistoryModule } from './common/delete-history.module';
+
 @Module({
-  imports: [AuthModule, SiteDataModule, DataWoModule, PrismaModule],
+  imports: [AuthModule, SiteDataModule, DataWoModule, PrismaModule, DeleteHistoryModule],
   controllers: [AppController],
   providers: [AppService, PrismaService, SeedService],
 })

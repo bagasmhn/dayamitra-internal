@@ -14,6 +14,7 @@ import {
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../prisma/prisma.service';
 import { getSheetConfig, selectValidSheet } from '../common/sheet-validator.util';
+import { DeleteHistoryService } from '../common/delete-history.service';
 
 type ImportRow = Record<string, unknown>;
 type SiteDataCreate = Prisma.SiteDataCreateManyInput;
@@ -224,7 +225,10 @@ const SOW_EQUIPMENT_MAP: Record<string, any> = {
 
 @Injectable()
 export class SiteDataService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly deleteHistoryService: DeleteHistoryService,
+  ) {}
 
   async importExcel(buffer: Buffer, sheetNameParam?: string) {
     let workbook: XLSX.WorkBook;
@@ -464,8 +468,13 @@ export class SiteDataService {
       };
     }
 
+    // 1. Ubah semua data yang saat ini ada di database menjadi "data lama" sebelum upload baru
+    await this.prisma.siteData.updateMany({
+      data: { statusData: 'data lama' },
+    });
+
     const result = await this.prisma.siteData.createMany({
-      data: accepted,
+      data: accepted.map((item) => ({ ...item, statusData: 'data baru' })),
       skipDuplicates: true,
     });
     const existingDuplicates = accepted.length - result.count;
@@ -545,7 +554,10 @@ export class SiteDataService {
 
   async create(dto: Record<string, any>) {
     return this.prisma.siteData.create({
-      data: dto as any,
+      data: {
+        ...dto,
+        statusData: 'edit manual',
+      } as any,
     });
   }
 
@@ -556,17 +568,44 @@ export class SiteDataService {
     }
     return this.prisma.siteData.update({
       where: { id },
-      data: dto as any,
+      data: {
+        ...dto,
+        statusData: 'edit manual',
+      } as any,
     });
   }
 
-  async remove(id: number) {
+  async remove(id: number, user?: any) {
     const existing = await this.findOne(id);
     if (!existing) {
       throw new NotFoundException(`SiteData dengan ID ${id} tidak ditemukan`);
     }
-    return this.prisma.siteData.delete({
+    const deleted = await this.prisma.siteData.delete({
       where: { id },
     });
+    await this.deleteHistoryService.logDelete('SiteData', id, existing, user);
+    return deleted;
+  }
+
+  async removeMany(ids: number[], user?: any) {
+    const items = await this.prisma.siteData.findMany({
+      where: { id: { in: ids } },
+    });
+    const deleted = await this.prisma.siteData.deleteMany({
+      where: { id: { in: ids } },
+    });
+    for (const item of items) {
+      await this.deleteHistoryService.logDelete('SiteData', item.id, item, user);
+    }
+    return deleted;
+  }
+
+  async removeAll(user?: any) {
+    const items = await this.prisma.siteData.findMany();
+    const deleted = await this.prisma.siteData.deleteMany({});
+    for (const item of items) {
+      await this.deleteHistoryService.logDelete('SiteData', item.id, item, user);
+    }
+    return deleted;
   }
 }
