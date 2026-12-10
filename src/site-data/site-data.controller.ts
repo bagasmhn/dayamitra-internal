@@ -33,7 +33,7 @@ class ImportSiteDataDto {
   sheetName?: string;
 }
 
-@ApiTags('site-data')
+@ApiTags('mkt')
 @Controller('site-data')
 @UseGuards(JwtAuthGuard)
 export class SiteDataController {

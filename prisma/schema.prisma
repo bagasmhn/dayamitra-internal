@@ -89,6 +89,40 @@ model WorkOrder {
   @@map("work_order")
 }
 
+
+model PurchaseOrder {
+  id                Int       @id @default(autoincrement())
+
+  purchaseOrder     String?   @map("purchase_order") @db.VarChar(100)
+  poLineItem        String?   @map("po_line_item") @db.VarChar(100)
+  siteId            String?   @map("site_id") @db.VarChar(100)
+  sow               String?   @db.Text
+  grupTargetClosing String?   @map("grup_target_closing") @db.VarChar(150)
+  milestoneBilling  String?   @map("milestone_billing") @db.Text
+  remarksProgress   String?   @map("remarks_progress") @db.Text
+  uic               String?   @db.VarChar(150)
+  regional          String?   @db.VarChar(100)
+
+  poReleasedDate    DateTime? @map("po_released_date") @db.Date
+  year              Int?
+
+  poQty             Decimal?  @map("po_qty") @db.Decimal(20, 2)
+  unitQty           Decimal?  @map("unit_qty") @db.Decimal(20, 2)
+
+  netprice          Decimal?  @db.Decimal(20, 2)
+  discount          Decimal?  @db.Decimal(20, 2)
+  paidOffValue      Decimal?  @map("paid_off_value") @db.Decimal(20, 2)
+  remainingValue    Decimal?  @map("remaining_value") @db.Decimal(20, 2)
+
+  poDueDate         DateTime? @map("po_due_date") @db.Date
+
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@map("purchase_orders")
+}
+
+
 enum Role {
   USER
   ADMIN
@@ -158,7 +192,7 @@ enum ProgressProject {
 }
 
 enum StatusIoms {
-  IOMS_1_DRM     @map("1. DRM Manual")
+  IOMS_1_DRM     @map("1.    Manual")
   IOMS_10_DROP   @map("10. Drop")
   IOMS_11_NONEED @map("11. No Need")
   IOMS_2_EDRM    @map("2. e-DRM")
@@ -277,4 +311,49 @@ enum CatalogTable {
   B2S
   COLO
   RESELLER
+}
+
+enum PoSow {
+  NEW_INFRA                  @map("New infra")
+  BUYBACK                    @map("BUYBACK")
+  COMBAT                     @map("Combat")
+  PO_INFLASI                 @map("PO Inflasi")
+  RECURRING                  @map("Recurring")
+  RENEWAL                    @map("Renewal")
+  RENEWAL_REFINEMENT         @map("Renewal Refinement")
+  SOLAR_PANEL_SYSTEM_SPS     @map("Solar Panel System(SPS)")
+}
+
+enum PoMilestoneBilling {
+  BAST_10                   @map("10-BAST")
+  BAPK_DONE_11              @map("11-BAPK DONE")
+  INVOICE_12                @map("12-INVOICE")
+  BAPK_PROSES_2             @map("2-BAPK PROSES")
+  DRM_MANUAL_3              @map("3-DRM MANUAL")
+  E_RFC_5                   @map("5-E-RFC")
+  E_BOQ_E_BAPWPP_7          @map("7-E-BOQ & E-BAPWPP")
+  E_BAPS_8                  @map("8-E-BAPS")
+  BAUT_9                    @map("9-BAUT")
+}
+
+enum PoUic {
+  BILLING_HQ                @map("BILLING HQ")
+  BILLING_RO                @map("BILLING RO")
+  CLOSED                    @map("CLOSED")
+  CRM_RO                    @map("CRM RO")
+  SALES_HQ                  @map("SALES HQ")
+}
+
+enum PoRegional {
+  RO_JATENG                 @map("06. RO. JATENG")
+  RO_JATIM                  @map("07. RO. JATIM")
+  RO_BALINUSRA              @map("08. RO. BALINUSRA")
+}
+
+enum PoYear {
+  YEAR_2024                 @map("2024")
+  YEAR_2025                 @map("2025")
+  YEAR_2026                 @map("2026")
+  YEAR_2027                 @map("2027")
+  YEAR_2029                 @map("2029")
 }

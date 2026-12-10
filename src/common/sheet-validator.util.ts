@@ -20,6 +20,12 @@ export function getSheetConfig() {
     allowedSheets: {
       siteData: ['site data', 'sitedata', 'sheet1'],
       dataWO: ['wo', 'data wo', 'all wo', 'sheet1'],
+      purchaseOrder: ['purchase order', 'po', 'purchase_orders', 'sheet1'],
+    },
+    targetSheets: {
+      siteData: '',
+      dataWO: '',
+      purchaseOrder: '',
     },
     strictMatching: false,
     fallbackToFirstSheet: true,
