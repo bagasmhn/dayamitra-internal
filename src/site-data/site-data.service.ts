@@ -600,6 +600,10 @@ export class SiteDataService {
     return deleted;
   }
 
+  async scanAll() {
+    return this.scanAndFillPid();
+  }
+
   async removeAll(user?: any) {
     const items = await this.prisma.siteData.findMany();
     const deleted = await this.prisma.siteData.deleteMany({});
@@ -607,5 +611,180 @@ export class SiteDataService {
       await this.deleteHistoryService.logDelete('SiteData', item.id, item, user);
     }
     return deleted;
+  }
+
+  async scanAndFillPid() {
+    const emptySites = await this.prisma.siteData.findMany({
+      where: {
+        OR: [
+          { pid: null },
+          { pid: '' },
+          { pid: 'NY' },
+          { pidYear: null },
+          { pidYear: PidYear.NY },
+          { statusPid: null },
+          { nomorPo: null },
+          { nomorPo: '' },
+          { nomorPo: 'NY' },
+          { statusPo: null },
+          { mkt: null },
+          { mkt: '' },
+        ],
+      },
+    });
+
+    if (emptySites.length === 0) {
+      return {
+        scanned: 0,
+        updated: 0,
+        message: 'Tidak ada data site yang perlu di-scan.',
+      };
+    }
+
+    let updatedCount = 0;
+    const details: Array<any> = [];
+
+    for (const site of emptySites) {
+      const siteId = site.siteId?.trim();
+      if (!siteId) continue;
+
+      // Cari di workOrder dengan filter scopeTable bernilai salah satu dari: NEWBS2S, NEWCOLO, NEWRESELLER, RELOCATION, SOLUSION
+      const woMatch = await this.prisma.workOrder.findFirst({
+        where: {
+          AND: [
+            {
+              OR: [
+                { siteIdTenant: { equals: siteId, mode: 'insensitive' } },
+                { projectId: { equals: siteId, mode: 'insensitive' } },
+                { pidReference: { equals: siteId, mode: 'insensitive' } },
+                { oldSiteId: { equals: siteId, mode: 'insensitive' } },
+              ],
+            },
+            {
+              scopeTable: {
+                in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'] as any,
+              },
+            },
+          ],
+        },
+        orderBy: { id: 'desc' },
+      });
+
+      const poMatch = await this.prisma.purchaseOrder.findFirst({
+        where: {
+          siteId: { equals: siteId, mode: 'insensitive' },
+        },
+      });
+
+      const updateData: Prisma.SiteDataUpdateInput = {};
+      let needsUpdate = false;
+
+      if (woMatch) {
+        const newPid = woMatch.projectId || woMatch.pidReference || null;
+        const newPidYearRaw = woMatch.projectId || woMatch.pidReference || woMatch.woReleaseDate ? String(woMatch.woReleaseDate ? new Date(woMatch.woReleaseDate).getFullYear() : '') : null;
+        
+        let mappedPidYear: PidYear | undefined = undefined;
+        if (newPidYearRaw) {
+          if (newPidYearRaw.includes('2023') || newPidYearRaw.includes('23')) mappedPidYear = PidYear.YEAR_2023;
+          else if (newPidYearRaw.includes('2025') || newPidYearRaw.includes('25')) mappedPidYear = PidYear.YEAR_2025;
+          else if (newPidYearRaw.includes('2026') || newPidYearRaw.includes('26')) mappedPidYear = PidYear.YEAR_2026;
+        }
+        if (!mappedPidYear && woMatch.woReleaseDate) {
+          const yr = new Date(woMatch.woReleaseDate).getFullYear();
+          if (yr === 2023) mappedPidYear = PidYear.YEAR_2023;
+          else if (yr === 2025) mappedPidYear = PidYear.YEAR_2025;
+          else if (yr === 2026) mappedPidYear = PidYear.YEAR_2026;
+        }
+
+        if (!site.pid || site.pid === '' || site.pid === 'NY') {
+          if (newPid) {
+            updateData.pid = newPid;
+            updateData.statusPid = StatusPid.PID_RELEASED;
+          } else {
+            updateData.pid = 'NY';
+            updateData.statusPid = StatusPid.NY_WO;
+          }
+          needsUpdate = true;
+        }
+
+        if (!site.pidYear || site.pidYear === PidYear.NY) {
+          updateData.pidYear = mappedPidYear || PidYear.NY;
+          needsUpdate = true;
+        }
+
+        if (!site.statusPid) {
+          updateData.statusPid = (updateData.pid && updateData.pid !== 'NY') ? StatusPid.PID_RELEASED : StatusPid.NY_WO;
+          needsUpdate = true;
+        }
+      } else {
+        if (!site.pid || site.pid === '' || site.pid === 'NY') {
+          updateData.pid = 'NY';
+          updateData.statusPid = StatusPid.NY_WO;
+          needsUpdate = true;
+        }
+        if (!site.pidYear || site.pidYear === PidYear.NY) {
+          updateData.pidYear = PidYear.NY;
+          needsUpdate = true;
+        }
+        if (!site.statusPid) {
+          updateData.statusPid = StatusPid.NY_WO;
+          needsUpdate = true;
+        }
+      }
+
+      if (poMatch && poMatch.purchaseOrder) {
+        const poNo = String(poMatch.purchaseOrder).trim();
+        const poLower = poNo.toLowerCase();
+
+        if (!site.nomorPo || site.nomorPo === '' || site.nomorPo.toUpperCase() === 'NY' || !site.statusPo) {
+          updateData.nomorPo = poNo;
+          if (poLower.includes('drop') || poLower.includes('cancel')) {
+            updateData.statusPo = StatusPo.NO_NEED as any;
+          } else {
+            updateData.statusPo = StatusPo.PO_RELEASED;
+          }
+          needsUpdate = true;
+        }
+
+        if (!site.mkt || site.mkt === '') {
+          updateData.mkt = poNo;
+          needsUpdate = true;
+        }
+      } else {
+        if (!site.nomorPo || site.nomorPo === '' || site.nomorPo.toUpperCase() === 'NY') {
+          updateData.nomorPo = 'NY';
+          updateData.statusPo = StatusPo.NY_PO;
+          needsUpdate = true;
+        }
+        if (!site.statusPo) {
+          updateData.statusPo = StatusPo.NY_PO;
+          needsUpdate = true;
+        }
+      }
+
+      if (needsUpdate) {
+        await this.prisma.siteData.update({
+          where: { id: site.id },
+          data: {
+            ...updateData,
+            statusData: 'edit manual',
+          },
+        });
+        updatedCount++;
+        details.push({
+          siteId,
+          nomorPo: updateData.nomorPo,
+          statusPo: updateData.statusPo,
+          mkt: updateData.mkt,
+        });
+      }
+    }
+
+    return {
+      scanned: emptySites.length,
+      updated: updatedCount,
+      details,
+      message: `Scan otomatis selesai. Berhasil memperbarui ${updatedCount} dari ${emptySites.length} site data.`,
+    };
   }
 }

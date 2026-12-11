@@ -83,15 +83,18 @@ export class PurchaseOrderController {
   @Roles(Role.ADMIN, Role.SUPERADMIN, Role.USER)
   @Get()
   @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'sow', required: false, type: String })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async findAll(
     @Query('search') search?: string,
+    @Query('sow') sow?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
     return this.purchaseOrderService.findAll(
       search,
+      sow,
       page ? Number(page) : 1,
       limit ? Number(limit) : 50,
     );

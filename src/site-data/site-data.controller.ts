@@ -110,6 +110,22 @@ export class SiteDataController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Post('scan-pid')
+  async scanPid() {
+    return this.siteDataService.scanAndFillPid();
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Post('scan-all')
+  async scanAll() {
+    return this.siteDataService.scanAll();
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
   @Post()
   async create(@Body() dto: Record<string, any>) {
     return this.siteDataService.create(dto);

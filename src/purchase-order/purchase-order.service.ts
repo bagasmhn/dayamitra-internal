@@ -285,16 +285,27 @@ export class PurchaseOrderService {
     return isNaN(num) ? null : new Prisma.Decimal(num);
   }
 
-  async findAll(search?: string, page = 1, limit = 50) {
+  async findAll(search?: string, sow?: string, page = 1, limit = 50) {
     const skip = (page - 1) * limit;
-    const where: Prisma.PurchaseOrderWhereInput = search
-      ? {
-          OR: [
-            { purchaseOrder: { contains: search, mode: 'insensitive' } },
-            { siteId: { contains: search, mode: 'insensitive' } },
-          ],
-        }
-      : {};
+    const andConditions: Prisma.PurchaseOrderWhereInput[] = [];
+
+    if (search && search.trim() !== '') {
+      andConditions.push({
+        OR: [
+          { purchaseOrder: { contains: search, mode: 'insensitive' } },
+          { siteId: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    if (sow && sow.trim() !== '') {
+      andConditions.push({
+        sow: { contains: sow, mode: 'insensitive' },
+      });
+    }
+
+    const where: Prisma.PurchaseOrderWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {};
 
     const [data, total] = await Promise.all([
       this.prisma.purchaseOrder.findMany({
