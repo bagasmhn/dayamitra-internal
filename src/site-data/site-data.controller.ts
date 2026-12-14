@@ -81,21 +81,34 @@ export class SiteDataController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPERADMIN, Role.USER)
-  @Get()
-  @ApiQuery({ name: 'search', required: false, type: String })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-
+  @Get('missing-tsel')
+  async getMissingTselSiteIds() {
+    return this.siteDataService.getMissingTselSiteIds();
+  }
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPERADMIN, Role.USER)
+  @Get()
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'hasProjectId', required: false, type: String, description: 'Filter memiliki projectId ("true" / "false")' })
+  @ApiQuery({ name: 'hasPo', required: false, type: String, description: 'Filter memiliki nomor PO ("true" / "false")' })
   async findAll(
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('hasProjectId') hasProjectId?: string,
+    @Query('hasPo') hasPo?: string,
   ) {
-    return this.siteDataService.findAll(search, page ? Number(page) : 1, limit ? Number(limit) : 50);
+    return this.siteDataService.findAll(
+      search,
+      page ? Number(page) : 1,
+      limit ? Number(limit) : 50,
+      hasProjectId,
+      hasPo,
+    );
   }
 @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)

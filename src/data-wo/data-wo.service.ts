@@ -7,6 +7,7 @@ import {
   Province,
   ScopeTable,
   CatalogTable,
+  DeploymentStatus,
   Prisma,
 } from '@prisma/client';
 import * as XLSX from 'xlsx';
@@ -108,7 +109,7 @@ export class DataWoService {
         productScope: this.asText(mapped.productScope),
         scopeTable: this.asEnumScope(mapped.scopeTable),
         catalogTable: this.asEnumCatalog(mapped.catalogTable),
-        deploymentStatus: this.asText(mapped.deploymentStatus),
+        deploymentStatus: this.asEnumDeploymentStatus(mapped.deploymentStatus),
         detailDeployment: this.asText(mapped.detailDeployment),
         iomsStatus: this.asText(mapped.iomsStatus),
       });
@@ -319,6 +320,21 @@ export class DataWoService {
     if (upper.includes('RESELLER')) return CatalogTable.RESELLER;
     if (upper.includes('COLO')) return CatalogTable.COLO;
     if (upper.includes('B2S')) return CatalogTable.B2S;
+    return null;
+  }
+
+  private asEnumDeploymentStatus(val: unknown): DeploymentStatus | null {
+    const text = this.asText(val);
+    if (!text) return null;
+    const upper = text.toUpperCase();
+    if (upper === 'NY_START' || upper.includes('NY START') || upper.includes('1. NY START')) return DeploymentStatus.NY_START;
+    if (upper === 'SIS_SES' || upper.includes('SIS/SES') || upper.includes('2. SIS/SES')) return DeploymentStatus.SIS_SES;
+    if (upper === 'SITAC' || upper.includes('SITAC') || upper.includes('3. SITAC')) return DeploymentStatus.SITAC;
+    if (upper === 'RFC' || upper.includes('RFC') || upper.includes('4. RFC')) return DeploymentStatus.RFC;
+    if (upper === 'CME' || upper.includes('CME') || upper.includes('5. CME')) return DeploymentStatus.CME;
+    if (upper === 'RFI' || upper.includes('RFI') || upper.includes('6. RFI')) return DeploymentStatus.RFI;
+    if (upper === 'HOLD' || upper.includes('HOLD') || upper.includes('7. HOLD')) return DeploymentStatus.HOLD;
+    if (upper === 'DROP' || upper.includes('DROP') || upper.includes('8. DROP')) return DeploymentStatus.DROP;
     return null;
   }
 

@@ -514,18 +514,127 @@ export class SiteDataService {
     return text.length > 0 ? text : null;
   }
 
-  async findAll(search?: string, page = 1, limit = 50) {
+  async getMissingTselSiteIds() {
+    // 1. Ambil semua siteId dari WorkOrder yang customernya 'Tsel' dan scopeTable bernilai salah satu dari 3 jenis (NEWBS2S, NEWCOLO, NEWRESELLER)
+    const workOrdersTsel = await this.prisma.workOrder.findMany({
+      where: {
+        customerTable: 'Tsel' as any,
+        scopeTable: {
+          in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER'] as any,
+        },
+      },
+      select: {
+        siteIdTenant: true,
+        projectId: true,
+        name: true,
+        scopeTable: true,
+      },
+    });
+
+    // Kumpulkan unique site IDs dari work order Tsel yang sesuai scope
+    const tselSiteIdsSet = new Set<string>();
+    workOrdersTsel.forEach((wo) => {
+      if (wo.siteIdTenant) tselSiteIdsSet.add(wo.siteIdTenant.trim());
+      if (wo.projectId) tselSiteIdsSet.add(wo.projectId.trim());
+    });
+
+    const tselSiteIds = Array.from(tselSiteIdsSet);
+
+    // 2. Ambil semua siteId yang sudah ada di SiteData (MKT)
+    const existingSiteDatas = await this.prisma.siteData.findMany({
+      select: { siteId: true },
+    });
+    const existingSiteIdsSet = new Set(existingSiteDatas.map((s) => s.siteId.trim()));
+
+    // 3. Cari yang ada di WorkOrder Tsel + 3 scope tersebut tapi BELUM ADA di SiteData
+    const missingSiteIds = tselSiteIds.filter((id) => !existingSiteIdsSet.has(id));
+
+    // Ambil detail lengkap dari WorkOrder yang missing untuk memudahkan user
+    const missingDetails = await this.prisma.workOrder.findMany({
+      where: {
+        OR: [
+          { siteIdTenant: { in: missingSiteIds, mode: 'insensitive' } },
+          { projectId: { in: missingSiteIds, mode: 'insensitive' } },
+        ],
+        customerTable: 'Tsel' as any,
+        scopeTable: {
+          in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER'] as any,
+        },
+      },
+    });
+
+    return {
+      totalTselWorkOrders: tselSiteIds.length,
+      totalExistingSiteData: existingSiteIdsSet.size,
+      totalMissing: missingSiteIds.length,
+      missingSiteIds,
+      details: missingDetails,
+    };
+  }
+
+  async findAll(
+    search?: string,
+    page = 1,
+    limit = 50,
+    hasProjectId?: string,
+    hasPo?: string,
+  ) {
     const skip = (page - 1) * limit;
-    const where: Prisma.SiteDataWhereInput = search
-      ? {
-          OR: [
-            { siteId: { contains: search, mode: 'insensitive' } },
-            { siteName: { contains: search, mode: 'insensitive' } },
-            { mkt: { contains: search, mode: 'insensitive' } },
-            { pid: { contains: search, mode: 'insensitive' } },
+    const andConditions: Prisma.SiteDataWhereInput[] = [];
+
+    if (search) {
+      andConditions.push({
+        OR: [
+          { siteId: { contains: search, mode: 'insensitive' } },
+          { siteName: { contains: search, mode: 'insensitive' } },
+          { mkt: { contains: search, mode: 'insensitive' } },
+          { pid: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    if (hasProjectId !== undefined && hasProjectId !== '') {
+      if (hasProjectId === 'true') {
+        andConditions.push({
+          AND: [
+            { pid: { not: null } },
+            { pid: { not: '' } },
+            { pid: { not: 'NY' } },
           ],
-        }
-      : {};
+        });
+      } else if (hasProjectId === 'false') {
+        andConditions.push({
+          OR: [
+            { pid: null },
+            { pid: { equals: '' } },
+            { pid: { equals: 'NY' } },
+          ],
+        });
+      }
+    }
+
+    if (hasPo !== undefined && hasPo !== '') {
+      if (hasPo === 'true') {
+        andConditions.push({
+          AND: [
+            { nomorPo: { not: null } },
+            { nomorPo: { not: '' } },
+            { nomorPo: { not: 'NY' } },
+          ],
+        });
+      } else if (hasPo === 'false') {
+        andConditions.push({
+          OR: [
+            { nomorPo: null },
+            { nomorPo: { equals: '' } },
+            { nomorPo: { equals: 'NY' } },
+          ],
+        });
+      }
+    }
+
+    const where: Prisma.SiteDataWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {};
 
     const [data, total] = await Promise.all([
       this.prisma.siteData.findMany({

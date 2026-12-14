@@ -285,7 +285,7 @@ export class PurchaseOrderService {
     return isNaN(num) ? null : new Prisma.Decimal(num);
   }
 
-  async findAll(search?: string, sow?: string, page = 1, limit = 50) {
+  async findAll(search?: string, sow?: string, uic?: string, page = 1, limit = 50) {
     const skip = (page - 1) * limit;
     const andConditions: Prisma.PurchaseOrderWhereInput[] = [];
 
@@ -301,6 +301,12 @@ export class PurchaseOrderService {
     if (sow && sow.trim() !== '') {
       andConditions.push({
         sow: { contains: sow, mode: 'insensitive' },
+      });
+    }
+
+    if (uic && uic.trim() !== '') {
+      andConditions.push({
+        uic: { equals: uic, mode: 'insensitive' },
       });
     }
 
@@ -374,6 +380,14 @@ export class PurchaseOrderService {
     }
     if ('remainingValue' in sanitized) {
       sanitized.remainingValue = this.asDecimal(sanitized.remainingValue);
+    }
+
+    // Automation rule: When milestoneBilling is changed to '12-INVOICE' (or contains 'invoice'), automatically set uic to 'CLOSED'
+    if ('milestoneBilling' in sanitized && sanitized.milestoneBilling) {
+      const mb = String(sanitized.milestoneBilling).trim().toLowerCase();
+      if (mb.includes('invoice') || mb === '12-invoice' || mb === '12 - invoice') {
+        sanitized.uic = 'CLOSED';
+      }
     }
 
     return this.prisma.purchaseOrder.update({

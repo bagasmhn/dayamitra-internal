@@ -84,17 +84,20 @@ export class PurchaseOrderController {
   @Get()
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'sow', required: false, type: String })
+  @ApiQuery({ name: 'uic', required: false, type: String })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async findAll(
     @Query('search') search?: string,
     @Query('sow') sow?: string,
+    @Query('uic') uic?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
     return this.purchaseOrderService.findAll(
       search,
       sow,
+      uic,
       page ? Number(page) : 1,
       limit ? Number(limit) : 50,
     );

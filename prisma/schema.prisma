@@ -60,31 +60,31 @@ model SiteData {
 }
 
 model WorkOrder {
-  id                Int           @id @default(autoincrement())
-  statusData        String?       @default("data baru") @map("status_data")
+  id                Int               @id @default(autoincrement())
+  statusData        String?           @default("data baru") @map("status_data")
   bulan             Bulan?
-  customerTable     CustomerTable? @map("Customer Table")
-  tgEtg             String?       @map("TG / ETG")
+  customerTable     CustomerTable?    @map("Customer Table")
+  tgEtg             String?           @map("TG / ETG")
   batch             String?
-  sowKom            SOWKOM?       @map("SOW KOM")
+  sowKom            SOWKOM?           @map("SOW KOM")
   name              String?
-  woReleaseDate     DateTime?     @db.Date @map("WO Release Date")
-  salesOrder        String?       @map("Sales Order")
-  projectId         String?       @map("Project ID")
-  pidReference      String?       @map("PID Reference")
-  oldSiteId         String?       @map("Old Site ID")
-  siteIdTenant      String?       @map("Site ID Tenant")
-  siteNameTenant    String?       @map("Site Name Tenant")
+  woReleaseDate     DateTime?         @db.Date @map("WO Release Date")
+  salesOrder        String?           @map("Sales Order")
+  projectId         String?           @map("Project ID")
+  pidReference      String?           @map("PID Reference")
+  oldSiteId         String?           @map("Old Site ID")
+  siteIdTenant      String?           @map("Site ID Tenant")
+  siteNameTenant    String?           @map("Site Name Tenant")
   daerah            Daerah?
   area              String?
-  districtOrCity    String?       @map("District or City")
+  districtOrCity    String?           @map("District or City")
   province          Province?
-  productScope      String?       @map("Product Scope")
-  scopeTable        ScopeTable?   @map("Scope Table")
-  catalogTable      CatalogTable? @map("Catalog Table")
-  deploymentStatus  String?       @map("Deployment Status")
-  detailDeployment String?        @map("Detail Deployment")
-  iomsStatus        String?       @map("IOMS Status")
+  productScope      String?           @map("Product Scope")
+  scopeTable        ScopeTable?       @map("Scope Table")
+  catalogTable      CatalogTable?     @map("Catalog Table")
+  deploymentStatus  DeploymentStatus? @map("Deployment Status")
+  detailDeployment  String?           @map("Detail Deployment")
+  iomsStatus        String?           @map("IOMS Status")
 
   @@map("work_order")
 }
@@ -342,6 +342,7 @@ enum PoUic {
   CLOSED                    @map("CLOSED")
   CRM_RO                    @map("CRM RO")
   SALES_HQ                  @map("SALES HQ")
+  CONSTRUCTION_RO           @map("ContructionRO")
 }
 
 enum PoRegional {
@@ -350,10 +351,13 @@ enum PoRegional {
   RO_BALINUSRA              @map("08. RO. BALINUSRA")
 }
 
-enum PoYear {
-  YEAR_2024                 @map("2024")
-  YEAR_2025                 @map("2025")
-  YEAR_2026                 @map("2026")
-  YEAR_2027                 @map("2027")
-  YEAR_2029                 @map("2029")
+enum DeploymentStatus {
+  NY_START    @map("1. NY Start")
+  SIS_SES     @map("2. SIS/SES")
+  SITAC       @map("3. SITAC")
+  RFC         @map("4. RFC")
+  CME         @map("5. CME")
+  RFI         @map("6. RFI")
+  HOLD        @map("7. HOLD")
+  DROP        @map("8. DROP")
 }
