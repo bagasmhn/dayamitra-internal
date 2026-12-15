@@ -125,20 +125,55 @@ export class DataWoService {
       };
     }
 
-    // Ubah status data lama menjadi "data lama" sebelum import baru
-    await this.prisma.workOrder.updateMany({
-      data: { statusData: 'data lama' },
+    // 1. Ambil daftar projectId (PID) atau salesOrder yang sudah ada di database WorkOrder
+    const existingWorkOrders = await this.prisma.workOrder.findMany({
+      select: { projectId: true, salesOrder: true },
+    });
+    const existingPidsSet = new Set(
+      existingWorkOrders.map((w) => (w.projectId ? w.projectId.trim().toLowerCase() : '')).filter(Boolean)
+    );
+    const existingSalesOrdersSet = new Set(
+      existingWorkOrders.map((w) => (w.salesOrder ? w.salesOrder.trim().toLowerCase() : '')).filter(Boolean)
+    );
+
+    // 2. Filter hanya baris yang projectId atau salesOrder-nya belum ada di database (mencegah duplikat saat upload file yang sama dengan tambahan data baru)
+    const newAccepted = accepted.filter((item) => {
+      const pId = String(item.projectId || '').trim().toLowerCase();
+      const sOrder = String(item.salesOrder || '').trim().toLowerCase();
+
+      const isPidExist = pId && pId !== '-' && pId !== 'ny' && existingPidsSet.has(pId);
+      const isSalesOrderExist = sOrder && sOrder !== '-' && sOrder !== 'ny' && existingSalesOrdersSet.has(sOrder);
+
+      // Jika keduanya ada dan sudah terdaftar di database, skip (tidak diimpor ulang)
+      if (isPidExist || isSalesOrderExist) {
+        return false;
+      }
+      return true;
     });
 
+    if (newAccepted.length === 0) {
+      return {
+        sheet: targetSheetName,
+        imported: 0,
+        skipped: accepted.length + skipped.length,
+        duplicatesAlreadyInDatabase: accepted.length,
+        details: skipped,
+        message: 'Semua data Work Order di file Excel sudah ada di database. Tidak ada data baru yang ditambahkan.',
+      };
+    }
+
     const result = await this.prisma.workOrder.createMany({
-      data: accepted.map((item) => ({ ...item, statusData: 'data baru' })),
+      data: newAccepted.map((item) => ({ ...item, statusData: 'data baru' })),
       skipDuplicates: true,
     });
+
+    const duplicatesCount = accepted.length - newAccepted.length;
 
     return {
       sheet: targetSheetName,
       imported: result.count,
-      skipped: skipped.length,
+      skipped: skipped.length + duplicatesCount,
+      duplicatesAlreadyInDatabase: duplicatesCount,
       details: skipped,
     };
   }
@@ -441,23 +476,79 @@ export class DataWoService {
   }
 
   async create(dto: Record<string, any>) {
-    return this.prisma.workOrder.create({
+    const created = await this.prisma.workOrder.create({
       data: {
         ...dto,
         statusData: 'edit manual',
       } as any,
     });
+
+    // Sync back to SiteData if deploymentStatus is updated and scopeTable is in allowed list
+    const scopeTable = created.scopeTable;
+    const allowedScopes = ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'];
+    if (scopeTable && allowedScopes.includes(String(scopeTable)) && created.deploymentStatus) {
+      const identifiers = [
+        created.siteIdTenant,
+        created.projectId,
+        created.pidReference,
+        created.oldSiteId,
+      ].filter(Boolean) as string[];
+
+      if (identifiers.length > 0) {
+        for (const siteId of identifiers) {
+          await this.prisma.siteData.updateMany({
+            where: {
+              siteId: { equals: siteId.trim(), mode: 'insensitive' },
+            },
+            data: {
+              progressProject: created.deploymentStatus,
+            },
+          });
+        }
+      }
+    }
+
+    return created;
   }
 
   async update(id: number, dto: Record<string, any>) {
-    await this.findOne(id);
-    return this.prisma.workOrder.update({
+    const existing = await this.findOne(id);
+    const updated = await this.prisma.workOrder.update({
       where: { id },
       data: {
         ...dto,
         statusData: 'edit manual',
       } as any,
     });
+
+    // Sync back to SiteData if deploymentStatus is updated and scopeTable is in allowed list
+    const scopeTable = updated.scopeTable || existing.scopeTable;
+    const allowedScopes = ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'];
+    if (scopeTable && allowedScopes.includes(String(scopeTable)) && updated.deploymentStatus) {
+      const identifiers = [
+        updated.siteIdTenant,
+        updated.projectId,
+        updated.pidReference,
+        updated.oldSiteId,
+        existing.siteIdTenant,
+        existing.projectId,
+      ].filter(Boolean) as string[];
+
+      if (identifiers.length > 0) {
+        for (const siteId of identifiers) {
+          await this.prisma.siteData.updateMany({
+            where: {
+              siteId: { equals: siteId.trim(), mode: 'insensitive' },
+            },
+            data: {
+              progressProject: updated.deploymentStatus,
+            },
+          });
+        }
+      }
+    }
+
+    return updated;
   }
 
   async remove(id: number, user?: any) {

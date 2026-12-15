@@ -3,7 +3,7 @@ import {
   MktStatus,
   PidYear,
   Portofolio,
-  ProgressProject,
+  DeploymentStatus,
   Region,
   SowStatus,
   StatusIoms,
@@ -138,31 +138,37 @@ const REGION_MAP: Record<string, Region> = {
   'r07 bali nusra': Region.R07_BALINUSRA,
 };
 
-const PROGRESS_PROJECT_MAP: Record<string, ProgressProject> = {
-  '03. sis/ses': ProgressProject.PRG_03_SIS_SES,
-  '03 sis/ses': ProgressProject.PRG_03_SIS_SES,
-  '04. sitac': ProgressProject.PRG_04_SITAC,
-  '04 sitac': ProgressProject.PRG_04_SITAC,
-  '05. rfc': ProgressProject.PRG_05_RFC,
-  '05 rfc': ProgressProject.PRG_05_RFC,
-  '06. cme': ProgressProject.PRG_06_CME,
-  '06 cme': ProgressProject.PRG_06_CME,
-  '07. srfi': ProgressProject.PRG_07_SRFI,
-  '07 srfi': ProgressProject.PRG_07_SRFI,
-  '08. rfi': ProgressProject.PRG_08_RFI,
-  '08 rfi': ProgressProject.PRG_08_RFI,
-  '11 -drop': ProgressProject.PRG_11_DROP,
-  '11-drop': ProgressProject.PRG_11_DROP,
-  '1-bast/bauf': ProgressProject.PRG_1_BAST_BAUF,
-  '1-bast/baust': ProgressProject.PRG_1_BAST_BAUST,
-  '2-rfi': ProgressProject.PRG_2_RFI,
-  '4-cme': ProgressProject.PRG_4_CME,
-  '6-sitac': ProgressProject.PRG_6_SITAC,
-  'cme': ProgressProject.CME,
-  'drop': ProgressProject.DROP,
-  'rfi': ProgressProject.RFI,
-  'sitac': ProgressProject.SITAC,
-  '#n/a': ProgressProject.NA,
+const PROGRESS_PROJECT_MAP: Record<string, DeploymentStatus> = {
+  '1. ny start': DeploymentStatus.NY_START,
+  'ny start': DeploymentStatus.NY_START,
+  '2. sis/ses': DeploymentStatus.SIS_SES,
+  'sis/ses': DeploymentStatus.SIS_SES,
+  '03. sis/ses': DeploymentStatus.SIS_SES,
+  '3. sitac': DeploymentStatus.SITAC,
+  'sitac': DeploymentStatus.SITAC,
+  '04. sitac': DeploymentStatus.SITAC,
+  '4. rfc': DeploymentStatus.RFC,
+  'rfc': DeploymentStatus.RFC,
+  '05. rfc': DeploymentStatus.RFC,
+  '5. cme': DeploymentStatus.CME,
+  'cme': DeploymentStatus.CME,
+  '06. cme': DeploymentStatus.CME,
+  '6. rfi': DeploymentStatus.RFI,
+  'rfi': DeploymentStatus.RFI,
+  '08. rfi': DeploymentStatus.RFI,
+  '07. srfi': DeploymentStatus.RFI,
+  '7. hold': DeploymentStatus.HOLD,
+  'hold': DeploymentStatus.HOLD,
+  '8. drop': DeploymentStatus.DROP,
+  'drop': DeploymentStatus.DROP,
+  '11 -drop': DeploymentStatus.DROP,
+  '11-drop': DeploymentStatus.DROP,
+  '1-bast/bauf': DeploymentStatus.RFI,
+  '1-bast/baust': DeploymentStatus.RFI,
+  '2-rfi': DeploymentStatus.RFI,
+  '4-cme': DeploymentStatus.CME,
+  '6-sitac': DeploymentStatus.SITAC,
+  '#n/a': DeploymentStatus.NY_START,
 };
 
 const STATUS_IOMS_MAP: Record<string, StatusIoms> = {
@@ -367,9 +373,9 @@ export class SiteDataService {
         }
       }
 
-      // ProgressProject validation & mapping
+      // ProgressProject validation & mapping (now using DeploymentStatus enum)
       const progressProjectRaw = this.asText(mapped.progressProject);
-      let progressProject: ProgressProject | null = null;
+      let progressProject: DeploymentStatus | null = null;
       if (progressProjectRaw) {
         const norm = this.normalizeKey(progressProjectRaw);
         progressProject = PROGRESS_PROJECT_MAP[norm] || null;
@@ -468,22 +474,49 @@ export class SiteDataService {
       };
     }
 
-    // 1. Ubah semua data yang saat ini ada di database menjadi "data lama" sebelum upload baru
-    await this.prisma.siteData.updateMany({
-      data: { statusData: 'data lama' },
+    // 1. Ambil daftar projectId (PID) yang sudah ada di database
+    const existingSitesInDb = await this.prisma.siteData.findMany({
+      select: { pid: true },
+    });
+    const existingPidsSet = new Set(
+      existingSitesInDb.map((s) => (s.pid ? s.pid.trim().toLowerCase() : '')).filter(Boolean)
+    );
+
+    // 2. Filter hanya baris yang projectId (PID)-nya belum ada di database (TIDAK MENGGUNAKAN siteId sama sekali)
+    const newAccepted = accepted.filter((item) => {
+      const pId = String(item.pid || '').trim().toLowerCase();
+
+      // Jika PID kosong, '-', atau 'ny', izinkan diimpor. Jika PID valid dan sudah ada, skip.
+      if (!pId || pId === '-' || pId === 'ny') {
+        return true;
+      }
+
+      return !existingPidsSet.has(pId);
     });
 
+    if (newAccepted.length === 0) {
+      return {
+        sheet: targetSheetName,
+        imported: 0,
+        skipped: accepted.length + skipped.length,
+        duplicatesAlreadyInDatabase: accepted.length,
+        details: skipped,
+        message: 'Semua data di file Excel sudah ada di database. Tidak ada data baru yang ditambahkan.',
+      };
+    }
+
     const result = await this.prisma.siteData.createMany({
-      data: accepted.map((item) => ({ ...item, statusData: 'data baru' })),
+      data: newAccepted.map((item) => ({ ...item, statusData: 'data baru' })),
       skipDuplicates: true,
     });
-    const existingDuplicates = accepted.length - result.count;
+
+    const duplicatesCount = accepted.length - newAccepted.length;
 
     return {
       sheet: targetSheetName,
       imported: result.count,
-      skipped: skipped.length + existingDuplicates,
-      duplicatesAlreadyInDatabase: existingDuplicates,
+      skipped: skipped.length + duplicatesCount,
+      duplicatesAlreadyInDatabase: duplicatesCount,
       details: skipped,
     };
   }
@@ -515,7 +548,7 @@ export class SiteDataService {
   }
 
   async getMissingTselSiteIds() {
-    // 1. Ambil semua siteId dari WorkOrder yang customernya 'Tsel' dan scopeTable bernilai salah satu dari 3 jenis (NEWBS2S, NEWCOLO, NEWRESELLER)
+    // 1. Ambil semua siteId dari WorkOrder dengan customer 'Tsel' dan scopeTable: NEWBS2S, NEWCOLO, NEWRESELLER
     const workOrdersTsel = await this.prisma.workOrder.findMany({
       where: {
         customerTable: 'Tsel' as any,
@@ -528,10 +561,11 @@ export class SiteDataService {
         projectId: true,
         name: true,
         scopeTable: true,
+        customerTable: true,
       },
     });
 
-    // Kumpulkan unique site IDs dari work order Tsel yang sesuai scope
+    // Kumpulkan unique site IDs dari work order yang sesuai
     const tselSiteIdsSet = new Set<string>();
     workOrdersTsel.forEach((wo) => {
       if (wo.siteIdTenant) tselSiteIdsSet.add(wo.siteIdTenant.trim());
@@ -549,7 +583,7 @@ export class SiteDataService {
     // 3. Cari yang ada di WorkOrder Tsel + 3 scope tersebut tapi BELUM ADA di SiteData
     const missingSiteIds = tselSiteIds.filter((id) => !existingSiteIdsSet.has(id));
 
-    // Ambil detail lengkap dari WorkOrder yang missing untuk memudahkan user
+    // Ambil detail lengkap dari WorkOrder yang missing
     const missingDetails = await this.prisma.workOrder.findMany({
       where: {
         OR: [
@@ -662,12 +696,40 @@ export class SiteDataService {
   }
 
   async create(dto: Record<string, any>) {
-    return this.prisma.siteData.create({
+    const created = await this.prisma.siteData.create({
       data: {
         ...dto,
         statusData: 'edit manual',
       } as any,
     });
+
+    // Sync back to WorkOrder if progressProject is updated
+    if (created.siteId && created.progressProject) {
+      await this.prisma.workOrder.updateMany({
+        where: {
+          AND: [
+            {
+              OR: [
+                { siteIdTenant: { equals: created.siteId, mode: 'insensitive' } },
+                { projectId: { equals: created.siteId, mode: 'insensitive' } },
+                { pidReference: { equals: created.siteId, mode: 'insensitive' } },
+                { oldSiteId: { equals: created.siteId, mode: 'insensitive' } },
+              ],
+            },
+            {
+              scopeTable: {
+                in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'] as any,
+              },
+            },
+          ],
+        },
+        data: {
+          deploymentStatus: created.progressProject,
+        },
+      });
+    }
+
+    return created;
   }
 
   async update(id: number, dto: Record<string, any>) {
@@ -675,13 +737,42 @@ export class SiteDataService {
     if (!existing) {
       throw new NotFoundException(`SiteData dengan ID ${id} tidak ditemukan`);
     }
-    return this.prisma.siteData.update({
+    const updated = await this.prisma.siteData.update({
       where: { id },
       data: {
         ...dto,
         statusData: 'edit manual',
       } as any,
     });
+
+    // Sync back to WorkOrder if progressProject is updated
+    const siteId = updated.siteId || existing.siteId;
+    if (siteId && updated.progressProject) {
+      await this.prisma.workOrder.updateMany({
+        where: {
+          AND: [
+            {
+              OR: [
+                { siteIdTenant: { equals: siteId, mode: 'insensitive' } },
+                { projectId: { equals: siteId, mode: 'insensitive' } },
+                { pidReference: { equals: siteId, mode: 'insensitive' } },
+                { oldSiteId: { equals: siteId, mode: 'insensitive' } },
+              ],
+            },
+            {
+              scopeTable: {
+                in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'] as any,
+              },
+            },
+          ],
+        },
+        data: {
+          deploymentStatus: updated.progressProject,
+        },
+      });
+    }
+
+    return updated;
   }
 
   async remove(id: number, user?: any) {
