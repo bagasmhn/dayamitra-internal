@@ -303,6 +303,23 @@ export class SiteDataService {
     private readonly deleteHistoryService: DeleteHistoryService,
   ) {}
 
+  private mapEnumValue<T extends string>(
+    raw: string | null,
+    map: Record<string, T>,
+    label: string,
+    row: number,
+    warnings: string[],
+  ): T | null {
+    if (!raw) return null;
+    const mapped = map[this.normalizeKey(raw)] || null;
+    if (!mapped) {
+      warnings.push(
+        `Baris ${row}: ${label} "${raw}" tidak dikenal; disimpan kosong`,
+      );
+    }
+    return mapped;
+  }
+
   private inspectSiteDataSheet(sheet: XLSX.WorkSheet): {
     headers: string[];
     dataRows: number;
@@ -411,22 +428,16 @@ export class SiteDataService {
 
     const accepted: SiteDataCreate[] = [];
     const skipped: Array<{ row: number; reason: string }> = [];
+    const warnings: string[] = [];
     const seenSiteIds = new Set<string>();
-    let siteIdDuplicateCount = 0;
-    let pidDuplicateCount = 0;
-
-    // Cek duplikat site_id/PID di database sebelum diproses, sehingga baris
-    // yang tidak ikut diimpor tidak hilang tanpa penjelasan di hasil import.
+    // Ambil site_id yang sudah ada. Baris yang sudah ada di-update, bukan
+    // dibaliw, supaya upload ulang tidak kehilangan data dan tidak
+    // menghasilkan hasil separuh seperti 66 dari 167 baris.
     const existingSites = await this.prisma.siteData.findMany({
-      select: { siteId: true, pid: true },
+      select: { siteId: true },
     });
     const existingSiteIdsSet = new Set(
       existingSites.map((s) => s.siteId.trim()),
-    );
-    const existingPidsSet = new Set(
-      existingSites
-        .map((s) => (s.pid ? s.pid.trim().toLowerCase() : ''))
-        .filter(Boolean),
     );
 
     rows.forEach((row, index) => {
@@ -441,125 +452,64 @@ export class SiteDataService {
         return;
       }
 
-      // MktStatus validation & mapping
-      const mktStatusRaw = this.asText(mapped.mktStatus);
-      let mktStatus: MktStatus | null = null;
-      if (mktStatusRaw) {
-        const norm = this.normalizeKey(mktStatusRaw);
-        mktStatus = MKT_STATUS_MAP[norm] || null;
-        if (!mktStatus) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `MKT Status tidak dikenal: ${mktStatusRaw}`,
-          });
-          return;
-        }
-      }
-
-      // Sow validation & mapping
-      const sowRaw = this.asText(mapped.sow);
-      let sow: SowStatus | null = null;
-      if (sowRaw) {
-        const norm = this.normalizeKey(sowRaw);
-        sow = SOW_STATUS_MAP[norm] || null;
-        if (!sow) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `SOW tidak dikenal: ${sowRaw}`,
-          });
-          return;
-        }
-      }
-
-      // StatusPid validation & mapping
-      const statusPidRaw = this.asText(mapped.statusPid);
-      let statusPid: StatusPid | null = null;
-      if (statusPidRaw) {
-        const norm = this.normalizeKey(statusPidRaw);
-        statusPid = STATUS_PID_MAP[norm] || null;
-        if (!statusPid) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `Status PID tidak dikenal: ${statusPidRaw}`,
-          });
-          return;
-        }
-      }
-
-      // PidYear validation & mapping
-      const pidYearRaw = this.asText(mapped.pidYear);
-      let pidYear: PidYear | null = null;
-      if (pidYearRaw) {
-        const norm = this.normalizeKey(pidYearRaw);
-        pidYear = PID_YEAR_MAP[norm] || null;
-        if (!pidYear) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `PID Year tidak dikenal: ${pidYearRaw}`,
-          });
-          return;
-        }
-      }
-
-      // Portofolio validation & mapping
-      const portofolioRaw = this.asText(mapped.portofolio);
-      let portofolio: Portofolio | null = null;
-      if (portofolioRaw) {
-        const norm = this.normalizeKey(portofolioRaw);
-        portofolio = PORTOFOLIO_MAP[norm] || null;
-        if (!portofolio) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `Portofolio tidak dikenal: ${portofolioRaw}`,
-          });
-          return;
-        }
-      }
-
-      // Region validation & mapping
-      const regionRaw = this.asText(mapped.region);
-      let region: Region | null = null;
-      if (regionRaw) {
-        const norm = this.normalizeKey(regionRaw);
-        region = REGION_MAP[norm] || null;
-        if (!region) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `Region tidak dikenal: ${regionRaw}`,
-          });
-          return;
-        }
-      }
-
-      // ProgressProject validation & mapping (now using DeploymentStatus enum)
-      const progressProjectRaw = this.asText(mapped.progressProject);
-      let progressProject: DeploymentStatus | null = null;
-      if (progressProjectRaw) {
-        const norm = this.normalizeKey(progressProjectRaw);
-        progressProject = PROGRESS_PROJECT_MAP[norm] || null;
-        if (!progressProject) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `Progress Project tidak dikenal: ${progressProjectRaw}`,
-          });
-          return;
-        }
-      }
-
-      // StatusIoms validation & mapping
-      const statusIomsRaw = this.asText(mapped.statusIoms);
-      let statusIoms: StatusIoms | null = null;
-      if (statusIomsRaw) {
-        const norm = this.normalizeKey(statusIomsRaw);
-        statusIoms = STATUS_IOMS_MAP[norm] || null;
-        if (!statusIoms) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `Status IOMS tidak dikenal: ${statusIomsRaw}`,
-          });
-          return;
-        }
-      }
+      // Enum mapping: nilai yang tidak dikenal disimpan kosong,
+      // bukan menggantungkan baris agar semua baris tetap ikut masuk.
+      const mktStatus = this.mapEnumValue(
+        this.asText(mapped.mktStatus),
+        MKT_STATUS_MAP,
+        'MKT Status',
+        sourceRowNumber,
+        warnings,
+      );
+      const sow = this.mapEnumValue(
+        this.asText(mapped.sow),
+        SOW_STATUS_MAP,
+        'SOW',
+        sourceRowNumber,
+        warnings,
+      );
+      const statusPid = this.mapEnumValue(
+        this.asText(mapped.statusPid),
+        STATUS_PID_MAP,
+        'Status PID',
+        sourceRowNumber,
+        warnings,
+      );
+      const pidYear = this.mapEnumValue(
+        this.asText(mapped.pidYear),
+        PID_YEAR_MAP,
+        'PID Year',
+        sourceRowNumber,
+        warnings,
+      );
+      const portofolio = this.mapEnumValue(
+        this.asText(mapped.portofolio),
+        PORTOFOLIO_MAP,
+        'Portofolio',
+        sourceRowNumber,
+        warnings,
+      );
+      const region = this.mapEnumValue(
+        this.asText(mapped.region),
+        REGION_MAP,
+        'Region',
+        sourceRowNumber,
+        warnings,
+      );
+      const progressProject = this.mapEnumValue(
+        this.asText(mapped.progressProject),
+        PROGRESS_PROJECT_MAP,
+        'Progress Project',
+        sourceRowNumber,
+        warnings,
+      );
+      const statusIoms = this.mapEnumValue(
+        this.asText(mapped.statusIoms),
+        STATUS_IOMS_MAP,
+        'Status IOMS',
+        sourceRowNumber,
+        warnings,
+      );
 
       const nomorPoVal = this.asText(mapped.nomorPo);
       if (
@@ -567,28 +517,18 @@ export class SiteDataService {
         getStatusIomsStage(statusIoms) >= 6 &&
         !hasValidPo(nomorPoVal)
       ) {
-        skipped.push({
-          row: sourceRowNumber,
-          reason:
-            'Site tidak memiliki nomor PO, Status IOMS tidak boleh tahap 6 atau seterusnya',
-        });
-        return;
+        warnings.push(
+          `Baris ${sourceRowNumber}: Status IOMS tahap 6+ tanpa nomor PO valid`,
+        );
       }
 
-      // StatusPo validation & mapping
-      const statusPoRaw = this.asText(mapped.statusPo);
-      let statusPo: StatusPo | null = null;
-      if (statusPoRaw) {
-        const norm = this.normalizeKey(statusPoRaw);
-        statusPo = STATUS_PO_MAP[norm] || null;
-        if (!statusPo) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `Status PO tidak dikenal: ${statusPoRaw}`,
-          });
-          return;
-        }
-      }
+      const statusPo = this.mapEnumValue(
+        this.asText(mapped.statusPo),
+        STATUS_PO_MAP,
+        'Status PO',
+        sourceRowNumber,
+        warnings,
+      );
 
       // UpdateInfraType validation & mapping
       const updateInfraTypeRaw = this.asText(mapped.updateInfraType);
@@ -615,39 +555,11 @@ export class SiteDataService {
       }
 
       if (seenSiteIds.has(siteId)) {
-        skipped.push({
-          row: sourceRowNumber,
-          reason: 'site_id duplikat di file',
-        });
-        return;
+        warnings.push(
+          `Baris ${sourceRowNumber}: site_id ${siteId} duplikat di file; baris ini menimpa data sebelumnya`,
+        );
       }
       seenSiteIds.add(siteId);
-
-      if (existingSiteIdsSet.has(siteId)) {
-        siteIdDuplicateCount++;
-        skipped.push({
-          row: sourceRowNumber,
-          reason: 'site_id sudah ada di database',
-        });
-        return;
-      }
-
-      const pidForDuplicateCheck = this.asText(mapped.pid);
-      if (pidForDuplicateCheck) {
-        const pidNorm = pidForDuplicateCheck.trim().toLowerCase();
-        if (
-          pidNorm !== '-' &&
-          pidNorm !== 'ny' &&
-          existingPidsSet.has(pidNorm)
-        ) {
-          pidDuplicateCount++;
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `project_id (PID) sudah ada di database: ${pidForDuplicateCheck}`,
-          });
-          return;
-        }
-      }
 
       accepted.push({
         siteId,
@@ -678,40 +590,71 @@ export class SiteDataService {
       return {
         sheet: targetSheetName,
         imported: 0,
+        updated: 0,
         skipped: skipped.length,
-        duplicatesAlreadyInDatabase: siteIdDuplicateCount + pidDuplicateCount,
+        duplicatesAlreadyInDatabase: 0,
         details: skipped,
         message:
-          (siteIdDuplicateCount + pidDuplicateCount > 0
-            ? 'Semua baris sudah ada di database (site_id atau PID). Tidak ada data baru yang ditambahkan.'
-            : 'Tidak ada baris dengan site_id valid untuk diimpor') +
-          ` Dibaca ${rows.length} baris dari sheet "${targetSheetName}"; ${skipped.length} baris dilewati.`,
+          `Tidak ada baris valid untuk diimpor. Dibaca ${rows.length} baris dari sheet "${targetSheetName}"; ${skipped.length} baris dilewati.`,
       };
     }
 
-    const result = await this.prisma.siteData.createMany({
-      data: accepted.map((item) => ({ ...item, statusData: 'data baru' })),
-      skipDuplicates: true,
-    });
-
-    const notInserted = accepted.length - result.count;
-
-    if (notInserted > 0) {
-      console.warn(
-        `[site-data/import] ${notInserted} baris lolos pengecekan tapi tidak tersimpan (kemungkinan konflik duplikat di database).`,
-      );
+    // Bila satu file punya site_id ganda, pakai baris terakhir (last-wins)
+    // supaya tidak ada konflik unique constraint saat insert.
+    const uniqueBySiteId = new Map<string, SiteDataCreate>();
+    for (const item of accepted) {
+      uniqueBySiteId.set(item.siteId, item);
     }
+    const uniqueAccepted = Array.from(uniqueBySiteId.values());
+
+    const toCreate = uniqueAccepted.filter(
+      (item) => !existingSiteIdsSet.has(item.siteId),
+    );
+    const toUpdate = uniqueAccepted.filter((item) =>
+      existingSiteIdsSet.has(item.siteId),
+    );
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        let createdCount = 0;
+        let updatedCount = 0;
+
+        if (toCreate.length > 0) {
+          const created = await tx.siteData.createMany({
+            data: toCreate.map((item) => ({ ...item, statusData: 'data baru' })),
+          });
+          createdCount = created.count;
+        }
+
+        for (const item of toUpdate) {
+          await tx.siteData.update({
+            where: { siteId: item.siteId },
+            data: { ...item, statusData: 'data baru' },
+          });
+          updatedCount++;
+        }
+
+        return { createdCount, updatedCount };
+      },
+      { timeout: 30000 },
+    );
+
+    const total = result.createdCount + result.updatedCount;
 
     return {
       sheet: targetSheetName,
-      imported: result.count,
-      skipped: skipped.length + notInserted,
-      duplicatesAlreadyInDatabase: siteIdDuplicateCount + pidDuplicateCount,
+      imported: total,
+      updated: result.updatedCount,
+      skipped: skipped.length,
+      duplicatesAlreadyInDatabase: 0,
       details: skipped,
       message:
         `Dibaca ${rows.length} baris dari sheet "${targetSheetName}": ` +
-        `${result.count} baris baru diimpor, ${skipped.length + notInserted} baris dilewati, ` +
-        `${siteIdDuplicateCount + pidDuplicateCount} duplikat di database.`,
+        `${total} baris diproses (${result.createdCount} baru, ${result.updatedCount} diperbarui), ` +
+        `${skipped.length} baris dilewati.` +
+        (warnings.length > 0
+          ? ` Catatan: ${warnings.length} peringatan (nilai tidak dikenal disimpan kosong / duplikat ditimpa).`
+          : ''),
     };
   }
 
