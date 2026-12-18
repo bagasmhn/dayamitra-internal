@@ -53,11 +53,6 @@ export class SiteDataController {
           format: 'binary',
           description: 'File Excel (.xlsx / .xls)',
         },
-        sheetName: {
-          type: 'string',
-          description: 'Nama sheet yang ingin di-scan (opsional)',
-          example: 'Site Data',
-        },
       },
       required: ['file'],
     },
@@ -68,15 +63,13 @@ export class SiteDataController {
       limits: { fileSize: 15 * 1024 * 1024, files: 1 },
     }),
   )
-
   async importExcel(
     @UploadedFile() file?: { buffer: Buffer },
-    @Body() body?: ImportSiteDataDto,
   ) {
     if (!file) {
       throw new BadRequestException('File Excel wajib dikirim dengan field "file"');
     }
-    return this.siteDataService.importExcel(file.buffer, body?.sheetName);
+    return this.siteDataService.importExcel(file.buffer);
   }
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)

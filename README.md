@@ -84,6 +84,8 @@ curl -X POST http://localhost:3000/site-data/import \
 
 Kolom yang dikenali mengikuti model `SiteData`: `MKT`, `MKT Status`, `Status PID`, `PID`, `PID Year`, `region`, `site_id`, dan `site_name`. Kolom lainnya diabaikan. `site_id` wajib diisi dan menjadi kunci duplikasi. Status MKT harus cocok dengan enum (`CONTINUE MKT`, `DROP MKT`, atau `CONTINUE NON MKT`); PID Year harus berupa bilangan bulat. Baris dengan nilai tidak valid dilewati dan alasannya dikembalikan. Site ID yang sudah ada di database tidak ditimpa.
 
+Sheet yang dipakai adalah sheet berjudul `site_id`/`site id` dengan jumlah baris data terbanyak, sehingga sheet ringkasan kecil tidak mengambil alih import. Bila perlu sheet khusus, atur `targetSheets.siteData` pada `src/config/import-sheets.json`.
+
 Respons berisi jumlah `imported`, jumlah `skipped`, duplikasi di database, dan detail baris yang dilewati.
 
 ## Resources

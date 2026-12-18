@@ -192,16 +192,18 @@ enum ProgressProject {
 }
 
 enum StatusIoms {
-  IOMS_1_DRM     @map("1.    Manual")
-  IOMS_10_DROP   @map("10. Drop")
-  IOMS_11_NONEED @map("11. No Need")
-  IOMS_2_EDRM    @map("2. e-DRM")
-  IOMS_3_ERFC    @map("3. e-RFC")
-  IOMS_4_ERFI    @map("4. e-RFI")
-  IOMS_5_EBOQ    @map("5. e-BOQ & e-BAPWPP")
-  IOMS_7_BAUT    @map("7. BAUT")
-  IOMS_8_BAST    @map("BAST")
-  IOMS_9_INVOICE @map("9. Invoice")
+  IOMS_0_NON_MKT   @map("0. Non MKT")
+  IOMS_1_DRM       @map("1. DRM Manual")
+  IOMS_2_EDRM      @map("2. E-DRM")
+  IOMS_3_ERFC      @map("3. E-RFC")
+  IOMS_4_ERFI      @map("4. E-RFI")
+  IOMS_5_EBOQ      @map("5. E-BOQ & E-BAPWPP")
+  IOMS_6_BAPS      @map("6. BAPS")
+  IOMS_7_BAUT      @map("7. BAUT")
+  IOMS_8_BAST      @map("8. BAST")
+  IOMS_9_INVOICE   @map("9. INVOICE")
+  IOMS_10_DROP     @map("10. DROP")
+  IOMS_11_NONEED   @map("11. NO NEED")
 }
 
 enum StatusPo {

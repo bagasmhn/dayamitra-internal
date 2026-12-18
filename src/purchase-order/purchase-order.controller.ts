@@ -70,12 +70,11 @@ export class PurchaseOrderController {
   )
   async importExcel(
     @UploadedFile() file?: { buffer: Buffer },
-    @Body() body?: ImportPurchaseOrderDto,
   ) {
     if (!file) {
       throw new BadRequestException('File Excel wajib dikirim dengan field "file"');
     }
-    return this.purchaseOrderService.importExcel(file.buffer, body?.sheetName);
+    return this.purchaseOrderService.importExcel(file.buffer);
   }
 
   @ApiBearerAuth()

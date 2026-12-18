@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   MktStatus,
   PidYear,
@@ -13,7 +17,10 @@ import {
 } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../prisma/prisma.service';
-import { getSheetConfig, selectValidSheet } from '../common/sheet-validator.util';
+import {
+  getSheetConfig,
+  selectValidSheet,
+} from '../common/sheet-validator.util';
 import { DeleteHistoryService } from '../common/delete-history.service';
 
 type ImportRow = Record<string, unknown>;
@@ -102,9 +109,9 @@ const SOW_STATUS_MAP: Record<string, SowStatus> = {
   'batch 2 2026': SowStatus.BATCH_2_2026,
   'batch#3 2026': SowStatus.BATCH_3_2026,
   'batch 3 2026': SowStatus.BATCH_3_2026,
-  'recovery': SowStatus.RECOVERY,
-  'refinement': SowStatus.REFINEMENT,
-  'rescoping': SowStatus.RESCOPING,
+  recovery: SowStatus.RECOVERY,
+  refinement: SowStatus.REFINEMENT,
+  rescoping: SowStatus.RESCOPING,
 };
 
 const STATUS_PID_MAP: Record<string, StatusPid> = {
@@ -120,13 +127,13 @@ const PID_YEAR_MAP: Record<string, PidYear> = {
   '2025': PidYear.YEAR_2025,
   '26': PidYear.YEAR_2026,
   '2026': PidYear.YEAR_2026,
-  'no': PidYear.NO,
-  'ny': PidYear.NY,
+  no: PidYear.NO,
+  ny: PidYear.NY,
 };
 
 const PORTOFOLIO_MAP: Record<string, Portofolio> = {
-  'b2s': Portofolio.B2S,
-  'colo': Portofolio.COLO,
+  b2s: Portofolio.B2S,
+  colo: Portofolio.COLO,
 };
 
 const REGION_MAP: Record<string, Region> = {
@@ -134,7 +141,7 @@ const REGION_MAP: Record<string, Region> = {
   'r05 jawa tengah': Region.R05_JAWA_TENGAH,
   'r06jawa timur': Region.R06_JAWA_TIMUR,
   'r06 jawa timur': Region.R06_JAWA_TIMUR,
-  'r07balinusra': Region.R07_BALINUSRA,
+  r07balinusra: Region.R07_BALINUSRA,
   'r07 bali nusra': Region.R07_BALINUSRA,
 };
 
@@ -145,22 +152,22 @@ const PROGRESS_PROJECT_MAP: Record<string, DeploymentStatus> = {
   'sis/ses': DeploymentStatus.SIS_SES,
   '03. sis/ses': DeploymentStatus.SIS_SES,
   '3. sitac': DeploymentStatus.SITAC,
-  'sitac': DeploymentStatus.SITAC,
+  sitac: DeploymentStatus.SITAC,
   '04. sitac': DeploymentStatus.SITAC,
   '4. rfc': DeploymentStatus.RFC,
-  'rfc': DeploymentStatus.RFC,
+  rfc: DeploymentStatus.RFC,
   '05. rfc': DeploymentStatus.RFC,
   '5. cme': DeploymentStatus.CME,
-  'cme': DeploymentStatus.CME,
+  cme: DeploymentStatus.CME,
   '06. cme': DeploymentStatus.CME,
   '6. rfi': DeploymentStatus.RFI,
-  'rfi': DeploymentStatus.RFI,
+  rfi: DeploymentStatus.RFI,
   '08. rfi': DeploymentStatus.RFI,
   '07. srfi': DeploymentStatus.RFI,
   '7. hold': DeploymentStatus.HOLD,
-  'hold': DeploymentStatus.HOLD,
+  hold: DeploymentStatus.HOLD,
   '8. drop': DeploymentStatus.DROP,
-  'drop': DeploymentStatus.DROP,
+  drop: DeploymentStatus.DROP,
   '11 -drop': DeploymentStatus.DROP,
   '11-drop': DeploymentStatus.DROP,
   '1-bast/bauf': DeploymentStatus.RFI,
@@ -202,7 +209,7 @@ const STATUS_PO_MAP: Record<string, StatusPo> = {
 };
 
 const UPDATE_INFRA_TYPE_MAP: Record<string, any> = {
-  'b2s': 'B2S',
+  b2s: 'B2S',
   'one leg': 'ONE_LEG',
   'easy pole': 'EASY_POLE',
   'collo tp': 'COLLO_TP',
@@ -236,6 +243,59 @@ export class SiteDataService {
     private readonly deleteHistoryService: DeleteHistoryService,
   ) {}
 
+  private inspectSiteDataSheet(sheet: XLSX.WorkSheet): {
+    headers: string[];
+    dataRows: number;
+  } {
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: null,
+      raw: false,
+      blankrows: true,
+    }) as unknown[][];
+
+    const headers = (matrix[0] ?? []).map((header) =>
+      this.normalizeHeader(String(header ?? '')),
+    );
+    const dataRows = matrix
+      .slice(1)
+      .filter((row) =>
+        row.some(
+          (value) =>
+            value !== null &&
+            value !== undefined &&
+            String(value).trim() !== '',
+        ),
+      ).length;
+
+    return { headers, dataRows };
+  }
+
+  private selectSiteDataSheet(
+    sheetNames: string[],
+    sheets: Record<string, XLSX.WorkSheet>,
+    allowedKeywords: string[],
+  ): string {
+    const inspected = sheetNames
+      .filter((name) => sheets[name])
+      .map((name) => ({ name, ...this.inspectSiteDataSheet(sheets[name]) }));
+
+    const withSiteId = inspected.filter(
+      ({ headers }) =>
+        headers.includes('site_id') || headers.includes('site id'),
+    );
+
+    if (withSiteId.length > 0) {
+      withSiteId.sort((a, b) => {
+        if (b.dataRows !== a.dataRows) return b.dataRows - a.dataRows;
+        return sheetNames.indexOf(a.name) - sheetNames.indexOf(b.name);
+      });
+      return withSiteId[0].name;
+    }
+
+    return selectValidSheet(sheetNames, allowedKeywords) || sheetNames[0] || '';
+  }
+
   async importExcel(buffer: Buffer, sheetNameParam?: string) {
     let workbook: XLSX.WorkBook;
     try {
@@ -246,33 +306,37 @@ export class SiteDataService {
 
     let targetSheetName = '';
     const sheetConfig = getSheetConfig();
+    const allowedSheets = sheetConfig.allowedSheets?.siteData || [
+      'site data',
+      'sheet1',
+      'mkt',
+      'master site data',
+    ];
 
-    // Prioritaskan parameter dari API/user, jika kosong gunakan dari file config JSON (`targetSheets`)
-    const configuredTarget = sheetNameParam && sheetNameParam.trim() !== '' 
-      ? sheetNameParam 
-      : sheetConfig.targetSheets?.siteData;
-
+    // Jika ada sheet target yang dikonfigurasi, ikuti itu. Jika tidak, pilih sheet
+    // dengan header site_id dan jumlah baris data terbanyak agar sheet ringkasan
+    // kecil tidak mengambil alih proses import.
+    const configuredTarget = sheetConfig.targetSheets?.siteData;
     if (configuredTarget && configuredTarget.trim() !== '') {
-      const requested = configuredTarget.trim();
-      const found = workbook.SheetNames.find(
-        (s) => s.trim().toLowerCase() === requested.toLowerCase() || s.trim().toLowerCase().includes(requested.toLowerCase())
+      const configured = workbook.SheetNames.find(
+        (name) =>
+          name.trim().toLowerCase() === configuredTarget.trim().toLowerCase() ||
+          name
+            .trim()
+            .toLowerCase()
+            .includes(configuredTarget.trim().toLowerCase()),
       );
-      if (!found) {
-        throw new BadRequestException(
-          `Sheet dengan nama target "${configuredTarget}" (dari konfigurasi JSON / input) tidak ditemukan di file Excel. Daftar sheet yang tersedia: ${workbook.SheetNames.join(', ')}`,
-        );
-      }
-      targetSheetName = found;
+      if (configured) targetSheetName = configured;
     } else {
-      targetSheetName = selectValidSheet(
+      targetSheetName = this.selectSiteDataSheet(
         workbook.SheetNames,
-        sheetConfig.allowedSheets?.siteData || ['site data', 'sheet1'],
+        workbook.Sheets,
+        allowedSheets,
       );
-      if (!targetSheetName) {
-        throw new BadRequestException(
-          `Sheet yang valid tidak ditemukan. Sheet yang tersedia: ${workbook.SheetNames.join(', ')}`,
-        );
-      }
+    }
+
+    if (!targetSheetName) {
+      targetSheetName = workbook.SheetNames[0];
     }
 
     const sheet = workbook.Sheets[targetSheetName];
@@ -288,6 +352,22 @@ export class SiteDataService {
     const accepted: SiteDataCreate[] = [];
     const skipped: Array<{ row: number; reason: string }> = [];
     const seenSiteIds = new Set<string>();
+    let siteIdDuplicateCount = 0;
+    let pidDuplicateCount = 0;
+
+    // Cek duplikat site_id/PID di database sebelum diproses, sehingga baris
+    // yang tidak ikut diimpor tidak hilang tanpa penjelasan di hasil import.
+    const existingSites = await this.prisma.siteData.findMany({
+      select: { siteId: true, pid: true },
+    });
+    const existingSiteIdsSet = new Set(
+      existingSites.map((s) => s.siteId.trim()),
+    );
+    const existingPidsSet = new Set(
+      existingSites
+        .map((s) => (s.pid ? s.pid.trim().toLowerCase() : ''))
+        .filter(Boolean),
+    );
 
     rows.forEach((row, index) => {
       const sourceRowNumber = index + 2;
@@ -308,7 +388,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(mktStatusRaw);
         mktStatus = MKT_STATUS_MAP[norm] || null;
         if (!mktStatus) {
-          skipped.push({ row: sourceRowNumber, reason: `MKT Status tidak dikenal: ${mktStatusRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `MKT Status tidak dikenal: ${mktStatusRaw}`,
+          });
           return;
         }
       }
@@ -320,7 +403,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(sowRaw);
         sow = SOW_STATUS_MAP[norm] || null;
         if (!sow) {
-          skipped.push({ row: sourceRowNumber, reason: `SOW tidak dikenal: ${sowRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `SOW tidak dikenal: ${sowRaw}`,
+          });
           return;
         }
       }
@@ -332,7 +418,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(statusPidRaw);
         statusPid = STATUS_PID_MAP[norm] || null;
         if (!statusPid) {
-          skipped.push({ row: sourceRowNumber, reason: `Status PID tidak dikenal: ${statusPidRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `Status PID tidak dikenal: ${statusPidRaw}`,
+          });
           return;
         }
       }
@@ -344,7 +433,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(pidYearRaw);
         pidYear = PID_YEAR_MAP[norm] || null;
         if (!pidYear) {
-          skipped.push({ row: sourceRowNumber, reason: `PID Year tidak dikenal: ${pidYearRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `PID Year tidak dikenal: ${pidYearRaw}`,
+          });
           return;
         }
       }
@@ -356,7 +448,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(portofolioRaw);
         portofolio = PORTOFOLIO_MAP[norm] || null;
         if (!portofolio) {
-          skipped.push({ row: sourceRowNumber, reason: `Portofolio tidak dikenal: ${portofolioRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `Portofolio tidak dikenal: ${portofolioRaw}`,
+          });
           return;
         }
       }
@@ -368,7 +463,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(regionRaw);
         region = REGION_MAP[norm] || null;
         if (!region) {
-          skipped.push({ row: sourceRowNumber, reason: `Region tidak dikenal: ${regionRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `Region tidak dikenal: ${regionRaw}`,
+          });
           return;
         }
       }
@@ -380,7 +478,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(progressProjectRaw);
         progressProject = PROGRESS_PROJECT_MAP[norm] || null;
         if (!progressProject) {
-          skipped.push({ row: sourceRowNumber, reason: `Progress Project tidak dikenal: ${progressProjectRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `Progress Project tidak dikenal: ${progressProjectRaw}`,
+          });
           return;
         }
       }
@@ -392,7 +493,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(statusIomsRaw);
         statusIoms = STATUS_IOMS_MAP[norm] || null;
         if (!statusIoms) {
-          skipped.push({ row: sourceRowNumber, reason: `Status IOMS tidak dikenal: ${statusIomsRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `Status IOMS tidak dikenal: ${statusIomsRaw}`,
+          });
           return;
         }
       }
@@ -404,7 +508,10 @@ export class SiteDataService {
         const norm = this.normalizeKey(statusPoRaw);
         statusPo = STATUS_PO_MAP[norm] || null;
         if (!statusPo) {
-          skipped.push({ row: sourceRowNumber, reason: `Status PO tidak dikenal: ${statusPoRaw}` });
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `Status PO tidak dikenal: ${statusPoRaw}`,
+          });
           return;
         }
       }
@@ -434,10 +541,39 @@ export class SiteDataService {
       }
 
       if (seenSiteIds.has(siteId)) {
-        skipped.push({ row: sourceRowNumber, reason: 'site_id duplikat di file' });
+        skipped.push({
+          row: sourceRowNumber,
+          reason: 'site_id duplikat di file',
+        });
         return;
       }
       seenSiteIds.add(siteId);
+
+      if (existingSiteIdsSet.has(siteId)) {
+        siteIdDuplicateCount++;
+        skipped.push({
+          row: sourceRowNumber,
+          reason: 'site_id sudah ada di database',
+        });
+        return;
+      }
+
+      const pidForDuplicateCheck = this.asText(mapped.pid);
+      if (pidForDuplicateCheck) {
+        const pidNorm = pidForDuplicateCheck.trim().toLowerCase();
+        if (
+          pidNorm !== '-' &&
+          pidNorm !== 'ny' &&
+          existingPidsSet.has(pidNorm)
+        ) {
+          pidDuplicateCount++;
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `project_id (PID) sudah ada di database: ${pidForDuplicateCheck}`,
+          });
+          return;
+        }
+      }
 
       accepted.push({
         siteId,
@@ -469,55 +605,39 @@ export class SiteDataService {
         sheet: targetSheetName,
         imported: 0,
         skipped: skipped.length,
+        duplicatesAlreadyInDatabase: siteIdDuplicateCount + pidDuplicateCount,
         details: skipped,
-        message: 'Tidak ada baris dengan site_id valid untuk diimpor',
-      };
-    }
-
-    // 1. Ambil daftar projectId (PID) yang sudah ada di database
-    const existingSitesInDb = await this.prisma.siteData.findMany({
-      select: { pid: true },
-    });
-    const existingPidsSet = new Set(
-      existingSitesInDb.map((s) => (s.pid ? s.pid.trim().toLowerCase() : '')).filter(Boolean)
-    );
-
-    // 2. Filter hanya baris yang projectId (PID)-nya belum ada di database (TIDAK MENGGUNAKAN siteId sama sekali)
-    const newAccepted = accepted.filter((item) => {
-      const pId = String(item.pid || '').trim().toLowerCase();
-
-      // Jika PID kosong, '-', atau 'ny', izinkan diimpor. Jika PID valid dan sudah ada, skip.
-      if (!pId || pId === '-' || pId === 'ny') {
-        return true;
-      }
-
-      return !existingPidsSet.has(pId);
-    });
-
-    if (newAccepted.length === 0) {
-      return {
-        sheet: targetSheetName,
-        imported: 0,
-        skipped: accepted.length + skipped.length,
-        duplicatesAlreadyInDatabase: accepted.length,
-        details: skipped,
-        message: 'Semua data di file Excel sudah ada di database. Tidak ada data baru yang ditambahkan.',
+        message:
+          (siteIdDuplicateCount + pidDuplicateCount > 0
+            ? 'Semua baris sudah ada di database (site_id atau PID). Tidak ada data baru yang ditambahkan.'
+            : 'Tidak ada baris dengan site_id valid untuk diimpor') +
+          ` Dibaca ${rows.length} baris dari sheet "${targetSheetName}"; ${skipped.length} baris dilewati.`,
       };
     }
 
     const result = await this.prisma.siteData.createMany({
-      data: newAccepted.map((item) => ({ ...item, statusData: 'data baru' })),
+      data: accepted.map((item) => ({ ...item, statusData: 'data baru' })),
       skipDuplicates: true,
     });
 
-    const duplicatesCount = accepted.length - newAccepted.length;
+    const notInserted = accepted.length - result.count;
+
+    if (notInserted > 0) {
+      console.warn(
+        `[site-data/import] ${notInserted} baris lolos pengecekan tapi tidak tersimpan (kemungkinan konflik duplikat di database).`,
+      );
+    }
 
     return {
       sheet: targetSheetName,
       imported: result.count,
-      skipped: skipped.length + duplicatesCount,
-      duplicatesAlreadyInDatabase: duplicatesCount,
+      skipped: skipped.length + notInserted,
+      duplicatesAlreadyInDatabase: siteIdDuplicateCount + pidDuplicateCount,
       details: skipped,
+      message:
+        `Dibaca ${rows.length} baris dari sheet "${targetSheetName}": ` +
+        `${result.count} baris baru diimpor, ${skipped.length + notInserted} baris dilewati, ` +
+        `${siteIdDuplicateCount + pidDuplicateCount} duplikat di database.`,
     };
   }
 
@@ -534,7 +654,10 @@ export class SiteDataService {
   }
 
   private normalizeHeader(value: string): string {
-    return value.trim().toLowerCase().replace(/[\s-]+/g, ' ');
+    return value
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, ' ');
   }
 
   private normalizeKey(value: string): string {
@@ -578,10 +701,14 @@ export class SiteDataService {
     const existingSiteDatas = await this.prisma.siteData.findMany({
       select: { siteId: true },
     });
-    const existingSiteIdsSet = new Set(existingSiteDatas.map((s) => s.siteId.trim()));
+    const existingSiteIdsSet = new Set(
+      existingSiteDatas.map((s) => s.siteId.trim()),
+    );
 
     // 3. Cari yang ada di WorkOrder Tsel + 3 scope tersebut tapi BELUM ADA di SiteData
-    const missingSiteIds = tselSiteIds.filter((id) => !existingSiteIdsSet.has(id));
+    const missingSiteIds = tselSiteIds.filter(
+      (id) => !existingSiteIdsSet.has(id),
+    );
 
     // Ambil detail lengkap dari WorkOrder yang missing
     const missingDetails = await this.prisma.workOrder.findMany({
@@ -710,15 +837,25 @@ export class SiteDataService {
           AND: [
             {
               OR: [
-                { siteIdTenant: { equals: created.siteId, mode: 'insensitive' } },
+                {
+                  siteIdTenant: { equals: created.siteId, mode: 'insensitive' },
+                },
                 { projectId: { equals: created.siteId, mode: 'insensitive' } },
-                { pidReference: { equals: created.siteId, mode: 'insensitive' } },
+                {
+                  pidReference: { equals: created.siteId, mode: 'insensitive' },
+                },
                 { oldSiteId: { equals: created.siteId, mode: 'insensitive' } },
               ],
             },
             {
               scopeTable: {
-                in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'] as any,
+                in: [
+                  'NEWBS2S',
+                  'NEWCOLO',
+                  'NEWRESELLER',
+                  'RELOCATION',
+                  'SOLUSION',
+                ] as any,
               },
             },
           ],
@@ -761,7 +898,13 @@ export class SiteDataService {
             },
             {
               scopeTable: {
-                in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'] as any,
+                in: [
+                  'NEWBS2S',
+                  'NEWCOLO',
+                  'NEWRESELLER',
+                  'RELOCATION',
+                  'SOLUSION',
+                ] as any,
               },
             },
           ],
@@ -795,7 +938,12 @@ export class SiteDataService {
       where: { id: { in: ids } },
     });
     for (const item of items) {
-      await this.deleteHistoryService.logDelete('SiteData', item.id, item, user);
+      await this.deleteHistoryService.logDelete(
+        'SiteData',
+        item.id,
+        item,
+        user,
+      );
     }
     return deleted;
   }
@@ -808,7 +956,12 @@ export class SiteDataService {
     const items = await this.prisma.siteData.findMany();
     const deleted = await this.prisma.siteData.deleteMany({});
     for (const item of items) {
-      await this.deleteHistoryService.logDelete('SiteData', item.id, item, user);
+      await this.deleteHistoryService.logDelete(
+        'SiteData',
+        item.id,
+        item,
+        user,
+      );
     }
     return deleted;
   }
@@ -862,7 +1015,13 @@ export class SiteDataService {
             },
             {
               scopeTable: {
-                in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER', 'RELOCATION', 'SOLUSION'] as any,
+                in: [
+                  'NEWBS2S',
+                  'NEWCOLO',
+                  'NEWRESELLER',
+                  'RELOCATION',
+                  'SOLUSION',
+                ] as any,
               },
             },
           ],
@@ -881,13 +1040,29 @@ export class SiteDataService {
 
       if (woMatch) {
         const newPid = woMatch.projectId || woMatch.pidReference || null;
-        const newPidYearRaw = woMatch.projectId || woMatch.pidReference || woMatch.woReleaseDate ? String(woMatch.woReleaseDate ? new Date(woMatch.woReleaseDate).getFullYear() : '') : null;
-        
+        const newPidYearRaw =
+          woMatch.projectId || woMatch.pidReference || woMatch.woReleaseDate
+            ? String(
+                woMatch.woReleaseDate
+                  ? new Date(woMatch.woReleaseDate).getFullYear()
+                  : '',
+              )
+            : null;
+
         let mappedPidYear: PidYear | undefined = undefined;
         if (newPidYearRaw) {
-          if (newPidYearRaw.includes('2023') || newPidYearRaw.includes('23')) mappedPidYear = PidYear.YEAR_2023;
-          else if (newPidYearRaw.includes('2025') || newPidYearRaw.includes('25')) mappedPidYear = PidYear.YEAR_2025;
-          else if (newPidYearRaw.includes('2026') || newPidYearRaw.includes('26')) mappedPidYear = PidYear.YEAR_2026;
+          if (newPidYearRaw.includes('2023') || newPidYearRaw.includes('23'))
+            mappedPidYear = PidYear.YEAR_2023;
+          else if (
+            newPidYearRaw.includes('2025') ||
+            newPidYearRaw.includes('25')
+          )
+            mappedPidYear = PidYear.YEAR_2025;
+          else if (
+            newPidYearRaw.includes('2026') ||
+            newPidYearRaw.includes('26')
+          )
+            mappedPidYear = PidYear.YEAR_2026;
         }
         if (!mappedPidYear && woMatch.woReleaseDate) {
           const yr = new Date(woMatch.woReleaseDate).getFullYear();
@@ -913,7 +1088,10 @@ export class SiteDataService {
         }
 
         if (!site.statusPid) {
-          updateData.statusPid = (updateData.pid && updateData.pid !== 'NY') ? StatusPid.PID_RELEASED : StatusPid.NY_WO;
+          updateData.statusPid =
+            updateData.pid && updateData.pid !== 'NY'
+              ? StatusPid.PID_RELEASED
+              : StatusPid.NY_WO;
           needsUpdate = true;
         }
       } else {
@@ -936,7 +1114,12 @@ export class SiteDataService {
         const poNo = String(poMatch.purchaseOrder).trim();
         const poLower = poNo.toLowerCase();
 
-        if (!site.nomorPo || site.nomorPo === '' || site.nomorPo.toUpperCase() === 'NY' || !site.statusPo) {
+        if (
+          !site.nomorPo ||
+          site.nomorPo === '' ||
+          site.nomorPo.toUpperCase() === 'NY' ||
+          !site.statusPo
+        ) {
           updateData.nomorPo = poNo;
           if (poLower.includes('drop') || poLower.includes('cancel')) {
             updateData.statusPo = StatusPo.NO_NEED as any;
@@ -951,7 +1134,11 @@ export class SiteDataService {
           needsUpdate = true;
         }
       } else {
-        if (!site.nomorPo || site.nomorPo === '' || site.nomorPo.toUpperCase() === 'NY') {
+        if (
+          !site.nomorPo ||
+          site.nomorPo === '' ||
+          site.nomorPo.toUpperCase() === 'NY'
+        ) {
           updateData.nomorPo = 'NY';
           updateData.statusPo = StatusPo.NY_PO;
           needsUpdate = true;

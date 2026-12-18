@@ -69,7 +69,6 @@ export class DataWoController {
   )
   async importExcel(
     @UploadedFile() file?: { buffer: Buffer },
-    @Body() body?: ImportWoDto,
   ) {
     if (!file) {
       throw new BadRequestException(
@@ -77,7 +76,7 @@ export class DataWoController {
       );
     }
 
-    return this.dataWoService.importExcel(file.buffer, body?.sheetName);
+    return this.dataWoService.importExcel(file.buffer);
   }
 
   @ApiBearerAuth()

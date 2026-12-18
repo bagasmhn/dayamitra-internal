@@ -23,10 +23,7 @@ export class PurchaseOrderService {
     let targetSheetName = '';
     const sheetConfig = getSheetConfig();
 
-    const configuredTarget =
-      sheetNameParam && sheetNameParam.trim() !== ''
-        ? sheetNameParam
-        : sheetConfig.targetSheets?.purchaseOrder;
+    const configuredTarget = sheetConfig.targetSheets?.purchaseOrder;
 
     if (configuredTarget && configuredTarget.trim() !== '') {
       const requested = configuredTarget.trim();

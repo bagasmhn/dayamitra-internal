@@ -33,10 +33,7 @@ export class DataWoService {
     let targetSheetName = '';
     const sheetConfig = getSheetConfig();
 
-    const configuredTarget =
-      sheetNameParam && sheetNameParam.trim() !== ''
-        ? sheetNameParam
-        : sheetConfig.targetSheets?.dataWO;
+    const configuredTarget = sheetConfig.targetSheets?.dataWO;
 
     if (configuredTarget && configuredTarget.trim() !== '') {
       const requested = configuredTarget.trim();
