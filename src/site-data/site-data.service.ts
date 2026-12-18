@@ -236,6 +236,66 @@ const SOW_EQUIPMENT_MAP: Record<string, any> = {
   'eqp new ne 4g lte 900 10 mhz tambahan': 'NEW_NE_4G_900_10MHZ',
 };
 
+function hasValidPo(nomorPo?: string | null): boolean {
+  if (!nomorPo) return false;
+  const t = String(nomorPo).trim();
+  if (
+    t === '' ||
+    t.toUpperCase() === 'NY' ||
+    t === '-' ||
+    t.toUpperCase() === 'N/A' ||
+    t.toUpperCase() === '#N/A'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function getStatusIomsStage(statusIoms?: StatusIoms | string | null): number {
+  if (!statusIoms) return 0;
+  const s = String(statusIoms);
+  switch (s) {
+    case 'IOMS_0_NON_MKT':
+      return 0;
+    case 'IOMS_1_DRM':
+      return 1;
+    case 'IOMS_2_EDRM':
+      return 2;
+    case 'IOMS_3_ERFC':
+      return 3;
+    case 'IOMS_4_ERFI':
+      return 4;
+    case 'IOMS_5_EBOQ':
+      return 5;
+    case 'IOMS_6_BAPS':
+      return 6;
+    case 'IOMS_7_BAUT':
+      return 7;
+    case 'IOMS_8_BAST':
+      return 8;
+    case 'IOMS_9_INVOICE':
+      return 9;
+    case 'IOMS_10_DROP':
+      return 10;
+    case 'IOMS_11_NONEED':
+      return 11;
+    default:
+      const lower = s.toLowerCase();
+      if (lower.includes('6.') || lower.includes('baps')) return 6;
+      if (lower.includes('7.') || lower.includes('baut')) return 7;
+      if (lower.includes('8.') || lower.includes('bast')) return 8;
+      if (lower.includes('9.') || lower.includes('invoice')) return 9;
+      if (lower.includes('10.') || lower.includes('drop')) return 10;
+      if (lower.includes('11.') || lower.includes('no need')) return 11;
+      if (lower.includes('1.') || lower.includes('drm')) return 1;
+      if (lower.includes('2.') || lower.includes('edrm')) return 2;
+      if (lower.includes('3.') || lower.includes('erfc')) return 3;
+      if (lower.includes('4.') || lower.includes('erfi')) return 4;
+      if (lower.includes('5.') || lower.includes('boq')) return 5;
+      return 0;
+  }
+}
+
 @Injectable()
 export class SiteDataService {
   constructor(
@@ -501,6 +561,20 @@ export class SiteDataService {
         }
       }
 
+      const nomorPoVal = this.asText(mapped.nomorPo);
+      if (
+        statusIoms &&
+        getStatusIomsStage(statusIoms) >= 6 &&
+        !hasValidPo(nomorPoVal)
+      ) {
+        skipped.push({
+          row: sourceRowNumber,
+          reason:
+            'Site tidak memiliki nomor PO, Status IOMS tidak boleh tahap 6 atau seterusnya',
+        });
+        return;
+      }
+
       // StatusPo validation & mapping
       const statusPoRaw = this.asText(mapped.statusPo);
       let statusPo: StatusPo | null = null;
@@ -671,7 +745,7 @@ export class SiteDataService {
   }
 
   async getMissingTselSiteIds() {
-    // 1. Ambil semua siteId dari WorkOrder dengan customer 'Tsel' dan scopeTable: NEWBS2S, NEWCOLO, NEWRESELLER
+    // 1. Ambil semua WorkOrder dengan customer 'Tsel' dan scopeTable: NEWBS2S, NEWCOLO, NEWRESELLER
     const workOrdersTsel = await this.prisma.workOrder.findMany({
       where: {
         customerTable: 'Tsel' as any,
@@ -682,54 +756,102 @@ export class SiteDataService {
       select: {
         siteIdTenant: true,
         projectId: true,
-        name: true,
-        scopeTable: true,
-        customerTable: true,
+        pidReference: true,
+        oldSiteId: true,
       },
     });
 
-    // Kumpulkan unique site IDs dari work order yang sesuai
-    const tselSiteIdsSet = new Set<string>();
-    workOrdersTsel.forEach((wo) => {
-      if (wo.siteIdTenant) tselSiteIdsSet.add(wo.siteIdTenant.trim());
-      if (wo.projectId) tselSiteIdsSet.add(wo.projectId.trim());
+    // Filter out completely empty work orders
+    const validWorkOrders = workOrdersTsel.filter((wo) => {
+      const identifiers = [
+        wo.siteIdTenant,
+        wo.projectId,
+        wo.pidReference,
+        wo.oldSiteId,
+      ]
+        .map((id) => (id ? String(id).trim() : ''))
+        .filter(
+          (id) =>
+            id !== '' &&
+            id !== '-' &&
+            id.toUpperCase() !== 'NY' &&
+            id.toUpperCase() !== '#N/A',
+        );
+      return identifiers.length > 0;
     });
 
-    const tselSiteIds = Array.from(tselSiteIdsSet);
+    // Kumpulkan semua identifier unik dari WorkOrder Tsel yang valid
+    const workOrderIdentifiers = new Set<string>();
+    const uniqueWorkOrderSites = new Set<string>();
 
-    // 2. Ambil semua siteId yang sudah ada di SiteData (MKT)
+    validWorkOrders.forEach((wo) => {
+      const identifiers = [
+        wo.siteIdTenant,
+        wo.projectId,
+        wo.pidReference,
+        wo.oldSiteId,
+      ]
+        .map((id) => (id ? String(id).trim().toLowerCase() : ''))
+        .filter((id) => id !== '' && id !== '-' && id !== 'ny');
+
+      if (identifiers.length > 0) {
+        uniqueWorkOrderSites.add(identifiers[0]);
+        identifiers.forEach((id) => workOrderIdentifiers.add(id));
+      }
+    });
+
+    // 2. Ambil semua data dari SiteData, abaikan yang kosong / invalid
     const existingSiteDatas = await this.prisma.siteData.findMany({
-      select: { siteId: true },
-    });
-    const existingSiteIdsSet = new Set(
-      existingSiteDatas.map((s) => s.siteId.trim()),
-    );
-
-    // 3. Cari yang ada di WorkOrder Tsel + 3 scope tersebut tapi BELUM ADA di SiteData
-    const missingSiteIds = tselSiteIds.filter(
-      (id) => !existingSiteIdsSet.has(id),
-    );
-
-    // Ambil detail lengkap dari WorkOrder yang missing
-    const missingDetails = await this.prisma.workOrder.findMany({
-      where: {
-        OR: [
-          { siteIdTenant: { in: missingSiteIds, mode: 'insensitive' } },
-          { projectId: { in: missingSiteIds, mode: 'insensitive' } },
-        ],
-        customerTable: 'Tsel' as any,
-        scopeTable: {
-          in: ['NEWBS2S', 'NEWCOLO', 'NEWRESELLER'] as any,
-        },
+      select: {
+        id: true,
+        siteId: true,
+        siteName: true,
+        mkt: true,
+        region: true,
+        progressProject: true,
+        statusIoms: true,
+        nomorPo: true,
+        pid: true,
       },
     });
+
+    const validSiteDatas = existingSiteDatas.filter((s) => {
+      const siteId = s.siteId ? String(s.siteId).trim() : '';
+      if (
+        !siteId ||
+        siteId === '-' ||
+        siteId.toUpperCase() === 'NY' ||
+        siteId.toUpperCase() === '#N/A'
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    // 3. Cari SiteData yang TIDAK ADA di WorkOrder Tsel
+    const siteDatasNotInWo = validSiteDatas.filter((s) => {
+      const siteIdLower = s.siteId ? s.siteId.trim().toLowerCase() : '';
+      const pidLower = s.pid ? s.pid.trim().toLowerCase() : '';
+      const matchSiteId = siteIdLower && workOrderIdentifiers.has(siteIdLower);
+      const matchPid =
+        pidLower &&
+        pidLower !== '-' &&
+        pidLower !== 'ny' &&
+        workOrderIdentifiers.has(pidLower);
+      return !matchSiteId && !matchPid;
+    });
+
+    const totalSiteData = validSiteDatas.length;
+    const totalWorkOrders = uniqueWorkOrderSites.size;
+    const totalMissing = Math.max(0, totalSiteData - totalWorkOrders);
+    const details = siteDatasNotInWo.slice(0, totalMissing);
 
     return {
-      totalTselWorkOrders: tselSiteIds.length,
-      totalExistingSiteData: existingSiteIdsSet.size,
-      totalMissing: missingSiteIds.length,
-      missingSiteIds,
-      details: missingDetails,
+      totalTselWorkOrders: totalWorkOrders,
+      totalExistingSiteData: totalSiteData,
+      totalMissing: totalMissing,
+      missingSiteIds: details.map((s) => s.siteId),
+      details: details,
     };
   }
 
@@ -823,6 +945,15 @@ export class SiteDataService {
   }
 
   async create(dto: Record<string, any>) {
+    const nomorPo = dto.nomorPo;
+    const statusIoms = dto.statusIoms;
+
+    if (!hasValidPo(nomorPo) && getStatusIomsStage(statusIoms) >= 6) {
+      throw new BadRequestException(
+        'Site yang tidak memiliki nomor PO (Purchase Order) tidak dapat mengubah Status IOMS ke tahap 6 atau seterusnya. Hanya dapat memilih Status IOMS di bawah tahap 6.',
+      );
+    }
+
     const created = await this.prisma.siteData.create({
       data: {
         ...dto,
@@ -874,6 +1005,18 @@ export class SiteDataService {
     if (!existing) {
       throw new NotFoundException(`SiteData dengan ID ${id} tidak ditemukan`);
     }
+
+    const nomorPo =
+      dto.nomorPo !== undefined ? dto.nomorPo : existing.nomorPo;
+    const statusIoms =
+      dto.statusIoms !== undefined ? dto.statusIoms : existing.statusIoms;
+
+    if (!hasValidPo(nomorPo) && getStatusIomsStage(statusIoms) >= 6) {
+      throw new BadRequestException(
+        'Site yang tidak memiliki nomor PO (Purchase Order) tidak dapat mengubah Status IOMS ke tahap 6 atau seterusnya. Hanya dapat memilih Status IOMS di bawah tahap 6.',
+      );
+    }
+
     const updated = await this.prisma.siteData.update({
       where: { id },
       data: {
