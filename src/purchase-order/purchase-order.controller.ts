@@ -81,15 +81,21 @@ export class PurchaseOrderController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.SUPERADMIN, Role.USER)
   @Get()
-  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'search', required: false, type: String, description: 'Bisa multiple dipisah koma atau string' })
   @ApiQuery({ name: 'sow', required: false, type: String })
   @ApiQuery({ name: 'uic', required: false, type: String })
+  @ApiQuery({ name: 'regional', required: false, type: String })
+  @ApiQuery({ name: 'year', required: false, type: String })
+  @ApiQuery({ name: 'month', required: false, type: String })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async findAll(
-    @Query('search') search?: string,
+    @Query('search') search?: string | string[],
     @Query('sow') sow?: string,
     @Query('uic') uic?: string,
+    @Query('regional') regional?: string,
+    @Query('year') year?: string,
+    @Query('month') month?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
@@ -97,6 +103,9 @@ export class PurchaseOrderController {
       search,
       sow,
       uic,
+      regional,
+      year,
+      month,
       page ? Number(page) : 1,
       limit ? Number(limit) : 50,
     );

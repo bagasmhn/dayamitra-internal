@@ -110,6 +110,18 @@ export class PurchaseOrderService {
         }
       }
 
+      const sowRaw = this.asText(mapped.sow);
+      if (sowRaw) {
+        const sowLower = sowRaw.toLowerCase().replace(/[\s-_]+/g, '');
+        if (sowLower === 'poinflasi' || sowLower === 'recurring') {
+          skipped.push({
+            row: sourceRowNumber,
+            reason: `Skipped because SOW is restricted (poinflasi or recurring): "${sowRaw}"`,
+          });
+          return;
+        }
+      }
+
       accepted.push({
         purchaseOrder,
         poLineItem: this.asText(mapped.poLineItem),
@@ -282,35 +294,82 @@ export class PurchaseOrderService {
     return isNaN(num) ? null : new Prisma.Decimal(num);
   }
 
-  async findAll(search?: string, sow?: string, uic?: string, page = 1, limit = 50) {
+  async findAll(
+    search?: string | string[],
+    sow?: string | string[],
+    uic?: string | string[],
+    regional?: string | string[],
+    year?: string | number | (string | number)[],
+    month?: string | number | (string | number)[],
+    page = 1,
+    limit = 50,
+  ) {
     const skip = (page - 1) * limit;
     const andConditions: Prisma.PurchaseOrderWhereInput[] = [];
 
-    if (search && search.trim() !== '') {
-      andConditions.push({
-        OR: [
-          { purchaseOrder: { contains: search, mode: 'insensitive' } },
-          { siteId: { contains: search, mode: 'insensitive' } },
-        ],
-      });
+    if (search) {
+      const searchValues = Array.isArray(search) ? search : search.split(',').map((s) => s.trim()).filter(Boolean);
+      if (searchValues.length > 0) {
+        const searchOrConditions: Prisma.PurchaseOrderWhereInput[] = [];
+        for (const val of searchValues) {
+          searchOrConditions.push(
+            { purchaseOrder: { contains: val, mode: 'insensitive' } },
+            { siteId: { contains: val, mode: 'insensitive' } },
+          );
+        }
+        andConditions.push({ OR: searchOrConditions });
+      }
     }
 
-    if (sow && sow.trim() !== '') {
-      andConditions.push({
-        sow: { contains: sow, mode: 'insensitive' },
-      });
+    if (sow) {
+      const sowArr = Array.isArray(sow) ? sow : sow.split(',').map((s) => s.trim()).filter(Boolean);
+      if (sowArr.length > 0) {
+        andConditions.push({
+          OR: sowArr.map((s) => ({ sow: { contains: s, mode: 'insensitive' } })),
+        });
+      }
     }
 
-    if (uic && uic.trim() !== '') {
-      andConditions.push({
-        uic: { equals: uic, mode: 'insensitive' },
-      });
+    if (uic) {
+      const uicArr = Array.isArray(uic) ? uic : uic.split(',').map((s) => s.trim()).filter(Boolean);
+      if (uicArr.length > 0) {
+        andConditions.push({
+          OR: uicArr.map((u) => ({ uic: { equals: u, mode: 'insensitive' } })),
+        });
+      }
+    }
+
+    if (regional) {
+      const regArr = Array.isArray(regional) ? regional : regional.split(',').map((s) => s.trim()).filter(Boolean);
+      if (regArr.length > 0) {
+        andConditions.push({
+          OR: regArr.map((r) => ({ regional: { contains: r, mode: 'insensitive' } })),
+        });
+      }
+    }
+
+    if (year !== undefined && year !== null && String(year).trim() !== '') {
+      const yearArr = Array.isArray(year)
+        ? year.map((y) => Number(y)).filter((y) => !isNaN(y))
+        : String(year).split(',').map((y) => Number(y.trim())).filter((y) => !isNaN(y));
+      if (yearArr.length > 0) {
+        andConditions.push({
+          year: { in: yearArr },
+        });
+      }
+    }
+
+    let monthArr: number[] = [];
+    if (month !== undefined && month !== null && String(month).trim() !== '') {
+      monthArr = Array.isArray(month)
+        ? month.map((m) => Number(m)).filter((m) => !isNaN(m) && m >= 1 && m <= 12)
+        : String(month).split(',').map((m) => Number(m.trim())).filter((m) => !isNaN(m) && m >= 1 && m <= 12);
     }
 
     const where: Prisma.PurchaseOrderWhereInput =
       andConditions.length > 0 ? { AND: andConditions } : {};
 
-    const [data, total] = await Promise.all([
+    let [data, total] = await Promise.all([
       this.prisma.purchaseOrder.findMany({
         where,
         skip,
@@ -319,6 +378,21 @@ export class PurchaseOrderService {
       }),
       this.prisma.purchaseOrder.count({ where }),
     ]);
+
+    // If month filter is applied, filter strictly by poReleasedDate month
+    if (monthArr.length > 0) {
+      const allMatching = await this.prisma.purchaseOrder.findMany({
+        where,
+        orderBy: { id: 'desc' },
+      });
+      const filtered = allMatching.filter((item) => {
+        if (!item.poReleasedDate) return false;
+        const relMonth = new Date(item.poReleasedDate).getMonth() + 1;
+        return monthArr.includes(relMonth);
+      });
+      total = filtered.length;
+      data = filtered.slice(skip, skip + limit);
+    }
 
     return {
       data,
