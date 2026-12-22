@@ -99,24 +99,15 @@ export class PurchaseOrderService {
       }
 
       const uicRaw = this.asText(mapped.uic);
-      if (uicRaw) {
-        const uicUpper = uicRaw.toUpperCase();
-        if (uicUpper === 'CLOSED' || uicUpper.includes('CLOSED')) {
-          skipped.push({
-            row: sourceRowNumber,
-            reason: `Skipped because UIC contains closed status: "${uicRaw}"`,
-          });
-          return;
-        }
-      }
+      // UIC closed is now allowed (not skipped)
 
       const sowRaw = this.asText(mapped.sow);
       if (sowRaw) {
         const sowLower = sowRaw.toLowerCase().replace(/[\s-_]+/g, '');
-        if (sowLower === 'poinflasi' || sowLower === 'recurring') {
+        if (sowLower === 'poinflasi' || sowLower === 'recurring' || sowLower === 'buyback') {
           skipped.push({
             row: sourceRowNumber,
-            reason: `Skipped because SOW is restricted (poinflasi or recurring): "${sowRaw}"`,
+            reason: `Skipped because SOW is restricted (buyback, poinflasi or recurring): "${sowRaw}"`,
           });
           return;
         }

@@ -804,6 +804,11 @@ export class SiteDataService {
     limit = 50,
     hasProjectId?: string,
     hasPo?: string,
+    region?: string,
+    mktStatus?: string,
+    pidYear?: string,
+    sow?: string,
+    portofolio?: string,
   ) {
     const skip = (page - 1) * limit;
     const andConditions: Prisma.SiteDataWhereInput[] = [];
@@ -855,6 +860,51 @@ export class SiteDataService {
             { nomorPo: { equals: '' } },
             { nomorPo: { equals: 'NY' } },
           ],
+        });
+      }
+    }
+
+    if (region && region.trim() !== '') {
+      const regions = region.split(',').map((r) => r.trim()).filter(Boolean);
+      if (regions.length > 0) {
+        andConditions.push({
+          region: { in: regions as Region[] },
+        });
+      }
+    }
+
+    if (mktStatus && mktStatus.trim() !== '') {
+      const statuses = mktStatus.split(',').map((s) => s.trim()).filter(Boolean);
+      if (statuses.length > 0) {
+        andConditions.push({
+          mktStatus: { in: statuses as MktStatus[] },
+        });
+      }
+    }
+
+    if (pidYear && pidYear.trim() !== '') {
+      const years = pidYear.split(',').map((y) => y.trim()).filter(Boolean);
+      if (years.length > 0) {
+        andConditions.push({
+          pidYear: { in: years as PidYear[] },
+        });
+      }
+    }
+
+    if (sow && sow.trim() !== '') {
+      const sows = sow.split(',').map((s) => s.trim()).filter(Boolean);
+      if (sows.length > 0) {
+        andConditions.push({
+          sow: { in: sows as SowStatus[] },
+        });
+      }
+    }
+
+    if (portofolio && portofolio.trim() !== '') {
+      const portos = portofolio.split(',').map((p) => p.trim()).filter(Boolean);
+      if (portos.length > 0) {
+        andConditions.push({
+          portofolio: { in: portos as Portofolio[] },
         });
       }
     }

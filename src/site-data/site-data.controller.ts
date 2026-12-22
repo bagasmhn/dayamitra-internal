@@ -88,12 +88,22 @@ export class SiteDataController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'hasProjectId', required: false, type: String, description: 'Filter memiliki projectId ("true" / "false")' })
   @ApiQuery({ name: 'hasPo', required: false, type: String, description: 'Filter memiliki nomor PO ("true" / "false")' })
+  @ApiQuery({ name: 'region', required: false, type: String, description: 'Filter multipart / multiple region dipisah koma' })
+  @ApiQuery({ name: 'mktStatus', required: false, type: String, description: 'Filter multipart / multiple mktStatus dipisah koma' })
+  @ApiQuery({ name: 'pidYear', required: false, type: String, description: 'Filter multipart / multiple pidYear dipisah koma' })
+  @ApiQuery({ name: 'sow', required: false, type: String, description: 'Filter multipart / multiple sow dipisah koma' })
+  @ApiQuery({ name: 'portofolio', required: false, type: String, description: 'Filter multipart / multiple portofolio dipisah koma' })
   async findAll(
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
     @Query('hasProjectId') hasProjectId?: string,
     @Query('hasPo') hasPo?: string,
+    @Query('region') region?: string,
+    @Query('mktStatus') mktStatus?: string,
+    @Query('pidYear') pidYear?: string,
+    @Query('sow') sow?: string,
+    @Query('portofolio') portofolio?: string,
   ) {
     return this.siteDataService.findAll(
       search,
@@ -101,6 +111,11 @@ export class SiteDataController {
       limit ? Number(limit) : 50,
       hasProjectId,
       hasPo,
+      region,
+      mktStatus,
+      pidYear,
+      sow,
+      portofolio,
     );
   }
 @ApiBearerAuth()
